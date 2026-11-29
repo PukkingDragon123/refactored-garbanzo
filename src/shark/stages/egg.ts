@@ -167,6 +167,7 @@ export function eggStage(): Script {
       steer?.draw();
     },
     boss: () => null,
+    dbg: () => ({ ph, want: steer?.cur ?? null, mash: mash ? mash.prog : null }),
   };
   // the sister's puppet draws on the main layer
   const draw = { z: 27, draw: (r: import('../../gfx/renderer').Renderer) => { sis?.draw(r); } };

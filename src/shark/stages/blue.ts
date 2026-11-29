@@ -65,8 +65,8 @@ export function blueStage(): Script {
           if (got >= 30 || t > 50) {
             ph = 'orcas'; t = 0;
             for (let i = 0; i < 2; i++) {
-              const o = addHunter('orca', p.x - 520 - i * 120, p.y - 60 + i * 80, [p.x - 900, p.x, 100, 600], 28, 900);
-              o.state = 'stalk';
+              const o = addHunter('orca', p.x - 700 - i * 140, p.y - 60 + i * 80, [p.x - 1000, p.x - 600, 100, 600], 24, 900);
+              o.scared = 2.5;
               orcas.push(o);
             }
             audio.setMusic('tension');
@@ -81,7 +81,7 @@ export function blueStage(): Script {
           if (Math.floor(t * 0.7) !== Math.floor((t - dt) * 0.7)) sfx('callClick', 0.5, 0.7 + rand.next() * 0.3);
           for (const o of orcas) {
             // they keep pace, hunting as a pair
-            if (o.state === 'patrol') o.state = 'stalk';
+            if (o.state === 'patrol' && t > 2.5) o.state = 'stalk';
             if (Math.abs(o.x - p.x) > 700) o.x = p.x - Math.sign(p.x - o.x) * 650;
           }
           if (p.x > REEF) {
@@ -98,7 +98,7 @@ export function blueStage(): Script {
             sc.main.add(sister); W.targets.push(sister);
             arena(REEF - 60, A1);
             audio.setMusic('tension');
-            say('Your sister, grown. Her eye carries your scar.', () => [sister!.x, sister!.y - 30], { style: 'shout', life: 3.5 });
+            say('Your sister, grown. Her eye carries your scar.', () => [sister!.x, sister!.y - 30], { style: 'tell', life: 3.5 });
             say('feints are short - a red flash means a real charge', overPl(16), { life: 5 });
           }
           break;

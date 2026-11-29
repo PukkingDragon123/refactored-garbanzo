@@ -159,10 +159,10 @@ export class Serpent extends Boss {
         break;
       case 'charge': {
         b.jaw = 0.9;
-        const tx = this.chargeDir > 0 ? bx.x1 + 40 : bx.x0 - 40;
+        const tx = this.chargeDir > 0 ? bx.x1 - 50 : bx.x0 + 50;
         this.headTo(tx, this.chargeY + Math.sin(this.stT * 6) * 6, 560, dt, 0.3);
         if (Math.hypot(p.x - b.hx, p.y - b.hy) < p.rad + 18) p.hurt(30, b.hx, b.hy, { knock: 300 });
-        if (W.sc.solid(b.hx + this.chargeDir * 16, b.hy) || this.stT > 4) {
+        if (W.sc.solid(b.hx + this.chargeDir * 20, b.hy) || Math.abs(b.hx - tx) < 8 || this.stT > 4) {
           this.st = 'stunned'; this.stT = 0; this.charges++;
           W.sc.st.shake(9, 0.7); silt(b.hx, b.hy, 30, 3); sfx('shipCrash', 0.6, 0.7);
           say('STUNNED - BITE!', () => [b.hx, b.hy - 30], { style: 'shout', life: 1.8 });

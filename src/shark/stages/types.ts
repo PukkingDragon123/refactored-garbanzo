@@ -20,5 +20,7 @@ export interface Script {
   /** the HUD hidden (the egg) */
   hud?: boolean;
   /** the music for the stage */
+  /** state for the tests */
+  dbg?: () => unknown;
   music?: 'wonder' | 'explore' | 'tension' | 'spooky' | 'night' | 'aroha' | 'title';
 }

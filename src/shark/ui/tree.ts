@@ -37,7 +37,7 @@ export class Tree {
   private chips: Chip[] = [];
   private stamps = new Map<string, number>();
   private lastMouse = [-1, -1];
-  open() { this.isOpen = true; this.seen = true; this.t = 0; G.modal = true; }
+  open() { this.isOpen = true; this.seen = true; this.t = 0; G.modal = true; this.lastMouse = [G.input.mx, G.input.my]; }
   close() { this.isOpen = false; G.modal = false; }
 
   /** where node i sits (its diorama's top left) */
@@ -230,7 +230,7 @@ export class Tree {
       const st = this.stamps.get(n.s.id);
       if (st !== undefined && this.t - st < 1.6) {
         const sb = big('LEARNED', { face: 'silk2', color: '#ffb466', outline: '#4a1608' });
-        const k = this.t - st < 0.12 ? 2 : 1;
+        const k = 1;
         blitK(sb, Math.round(n.x + VW_ / 2 - (sb.w * k) / 2), Math.round(n.y + VH_ / 2 - (sb.h * k) / 2), k);
       }
       const no = this.stamps.get('no:' + n.s.id);

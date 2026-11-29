@@ -134,7 +134,7 @@ export class Ending {
     p.locked = true; p.visible = false;
     W.targets.length = 0;
     const x = clamp(p.x, 400, sc.map.W - 400), fy = sc.root(x, 30);
-    this.body = { x, y: Math.min(p.y, fy - 160), fy: fy - 6 };
+    this.body = { x, y: Math.max(fy - 260, Math.min(p.y, fy - 160)), fy: fy - 6 };
     this.skel = skeleton(70);
     sc.focus.lead = 0;
     audio.setMusic('none');
@@ -180,7 +180,7 @@ export class Ending {
     this.t += rdt;
     const sc = W.sc, b = this.body;
     // the body sinks and settles in a puff of silt
-    if (b.y < b.fy) { b.y = Math.min(b.fy, b.y + rdt * 26); if (b.y >= b.fy) silt(b.x, b.fy + 4, 26, 2.2); }
+    if (b.y < b.fy) { b.y = Math.min(b.fy, b.y + rdt * (30 + (b.fy - b.y) * 0.5)); if (b.y >= b.fy) silt(b.x, b.fy + 4, 26, 2.2); }
     const eat = this.t > 4 && this.t < 22;
     for (const e of this.eaters) {
       const tx = eat ? b.x + Math.sin(e.ph * 7) * 30 : e.x;

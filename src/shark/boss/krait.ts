@@ -38,6 +38,7 @@ export class Krait extends Boss {
     this.cur = dens[0];
     this.body = new SnakeBody(KRAIT, this.cur.x, this.cur.y, 1, 200, 200);
     this.stack(this.cur);
+    this.body.mask = (x, y) => W.sc.map.cell(x, y) === 1;
     this.shielded = true;
     this.rad = 6;
     this.xp = 120; this.food = 16;

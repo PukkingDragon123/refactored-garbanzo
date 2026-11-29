@@ -193,6 +193,13 @@ A 2D side-view pixel-art game (Vite + TypeScript strict, custom WebGL2 renderer,
   `ReefFish` from `oceanreef.ts`, and the Finned Leviathan cruises the blue), `air.ts` (the tank, the watch's dive face),
   `quest.ts` (Joshu's Te Ara Moana). The speargun is `src/game/v12/arsenal-harpoon.ts`; kelp is a
   `'kelp'` foliage kind on a water surge; art in `src/art/v12/dive/`. Dev jumps `dive:kelp|reef|dropoff|blue`.
+- **The sea-life kit:** `src/art/v12/sea/` (NZ seaweeds, colonial life, live critters, caustics); the
+  seabed painters take a `SeaMap` (`seamap.ts`), the dive passes `DIVE_MAP` (`dive/layout.ts`).
+- **Mangō, a shark's life (a separate game on the same engine):** `shark.html` → `src/shark/` (own loop in
+  `core.ts`, stages in `stages/`, bosses in `boss/`, skill tree with live dioramas in `ui/tree.ts` and
+  `ui/vignettes.ts`). Built to `dist-single/shark.html` / `mango.html` by `npm run build:shark` (also run by
+  `build:artifact`). Dev params `?stage=1..7`, `?boss=sister|krait|moray|sister2|serpent`, `?god=1`,
+  `?skills=all`, `?tree=1`, `?title=0`, `?gfx=low`.
 - **Rooms behind doors and windows:** never a black hole. `src/art/v11/village/interior.ts` paints the
   room (home, meeting house, store) lit by the opening; use `paintDoorway` / `paintWindowRoom` for any
   new building.

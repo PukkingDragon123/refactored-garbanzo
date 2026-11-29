@@ -7,9 +7,12 @@ import { has } from '../skills';
 import { toScreen } from './overlay';
 
 export function drawEdgeMarks() {
-  if (!W.pl || !has('lateral')) return;
+  if (!W.pl) return;
   const g = G.ctx, VW = G.r.VW, VH = G.r.VH;
-  for (const t of W.threats) {
+  const marks = has('lateral') ? [...W.threats] : [];
+  // blood scent: the wounded, from afar
+  if (has('scent')) for (const t of W.targets) if (!t.dead && ((t.bleed ?? 0) > 0 || (t.boss && !t.shielded))) marks.push({ x: t.x, y: t.y, danger: 0, seen: true });
+  for (const t of marks) {
     const [sx, sy] = toScreen(t.x, t.y);
     if (sx > 0 && sx < VW && sy > 0 && sy < VH) continue;
     const d = Math.hypot(t.x - W.pl.x, t.y - W.pl.y);

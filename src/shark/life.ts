@@ -274,7 +274,7 @@ export class Life {
       }
     }
     if (!this.tree.isOpen && !this.pause) scr?.ui?.(rdt, this);
-    drawLines(this.paused ? 0 : rdt);
+    if (!this.tree.isOpen && !this.pause && !this.death) drawLines(this.paused ? 0 : rdt);
     if (this.tree.isOpen) this.tree.ui(rdt);
     this.pause?.ui(rdt);
     this.death?.ui(rdt);

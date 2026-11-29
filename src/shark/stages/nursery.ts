@@ -77,7 +77,7 @@ export function nurseryStage(): Script {
           S.goal = 'THE CRAYFISH - BY THE BIG ROCK';
           if (!cray) {
             const d = m.dens[0];
-            cray = addPrey({ kind: 'crayfish', len: 30, x: d.x - 26, y: m.floor(d.x - 26) - 6, food: 10, xp: 25, hp: 26, home: [d.x - 140, d.x - 20, 0, 0] });
+            cray = addPrey({ kind: 'crayfish', len: 38, x: d.x - 26, y: m.floor(d.x - 26) - 6, food: 10, xp: 25, hp: 26, home: [d.x - 140, d.x - 20, 0, 0] });
             cray.big = true;
             cray.onEaten = () => { ph = 'grown'; t = 0; };
             say('A crayfish has come out of its den.', () => [cray!.x, cray!.y - 24], { style: 'tell', life: 4 });

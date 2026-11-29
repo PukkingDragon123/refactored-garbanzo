@@ -17,6 +17,7 @@ import { rgba } from '../art/color';
 import type { C } from '../art/color';
 import { giantKelp, stalkedKelp, seagrass, bullKelp } from '../art/v12/dive/kelp';
 import * as PR from '../art/v12/dive/props';
+import * as SEA from '../art/v12/sea';
 import { G, A, spr, newLocal } from './core';
 import type { SeaMap } from './map';
 import { paintTerrain, paintBand, waterStrip } from './art/terrain';
@@ -65,6 +66,7 @@ export class SeaScene {
     this.buildFloor();
     this.buildKelp();
     this.buildDecor();
+    try { this.buildLife(); } catch (e) { console.warn('sea kit', e); }
     this.buildLight();
     this.buildSnow();
     if (m.surf !== null) this.main.add(new Custom(150, (r, s) => this.drawSurface(r, s)));
@@ -104,10 +106,12 @@ export class SeaScene {
       let floorMin = Infinity;
       for (let x = 0; x < m.W; x += 40) floorMin = Math.min(floorMin, m.floor(x));
       if (m.id === 'trench') floorMin = 700;
+      if (m.id === 'blue') floorMin = 900;
+      if (m.id === 'dropoff') floorMin = 520;
       const top = fy(floorMin) - (m.id === 'blue' ? 120 : 70), bot = fy(m.H) + 300;
       for (let x = 0; x < span.w; x += 1024) {
         const w = Math.min(1024, span.w - x);
-        const b = paintBand(m, { w, x0: span.x0 + x, top, bot, haze: B.haze, seed: B.seed + x, kelp: B.kelp });
+        const b = paintBand(m, { w, x0: span.x0 + x, top, bot, haze: B.haze, seed: B.seed + x, kelp: m.id === 'blue' ? 0 : B.kelp, spires: m.id === 'blue' || m.id === 'trench' ? 0.2 : 1 });
         lay.add(new Prop({ ...bigFrame(G.r, b), ax: 0, ay: 0 }, span.x0 + x, top, -5));
       }
     }
@@ -242,6 +246,53 @@ export class SeaScene {
     }
   }
 
+  /** the sea kit's living props (src/art/v12/sea): anemones that close as you pass, fan worms that snap
+   *  down, crawlers on the floor, seaweeds and colonial life by area */
+  private buildLife() {
+    const m = this.map, main = this.main;
+    const rng = new Rng(m.W * 5 + 3);
+    const water = toC(m.water(260));
+    const o = { water, hz: 0.12 };
+    const cache = new Map<string, Frame[]>();
+    const frs = (key: string, gen: () => { buf: import('../art/pixel').PixelBuffer; ax: number; ay: number }[]) => {
+      let f = cache.get(key);
+      if (!f) { f = gen().map((s, i) => spr(`sea:${key}#${i}`, () => s)); cache.set(key, f); }
+      return f;
+    };
+    const patch = main.add(new SEA.Patch(-3.4));
+    const ground = (x: number) => this.root(x, 3) + 1;
+    const flat = (x: number) => Math.abs(m.floor(x + 5) - m.floor(x - 5)) < 5 && m.cell(x, m.floor(x) - 4) === 0 && m.floor(x) < m.H - 4;
+    const kind = m.id;
+    for (let x = 30; x < m.W - 30; x += rng.range(18, 46)) {
+      if (!flat(x)) continue;
+      const y = ground(x), k = rng.next();
+      if (kind === 'trench') {
+        if (k < 0.18) { const v = rng.int(0, 3); const f = spr(`ds:${v}`, () => SEA.deepSponge(v + 7, rng.int(14, 24), v, o)); main.add(new Prop(f, x, y + 1, -3.3)); }
+        else if (k < 0.26) { const f = spr(`bc:${rng.int(0, 2)}`, () => SEA.blackCoral(rng.int(1, 50), rng.int(22, 34), o)); main.add(new Strand(f, x, y + 1, -3.2, 1.5, 1, 0xffffffff, 0.8, false)); }
+        else if (k < 0.34) patch.add(new SEA.Crawler(frs(`bs:${rng.int(0, 2)}`, () => SEA.brittleStar(rng.int(1, 40), o)), x, x - 40, x + 40, ground, { speed: 2, fps: 3 }));
+        continue;
+      }
+      if (k < 0.12) patch.add(SEA.anemoneLive(frs(`an:${rng.int(0, 5)}`, () => SEA.anemone(rng.int(1, 99), rng.int(0, 2), rng.range(0.8, 1.1), 6, o)), x, y, rng.chance(0.5) ? 1 : -1));
+      else if (k < 0.2) patch.add(SEA.tubeWormLive(frs(`tw:${rng.int(0, 3)}`, () => SEA.tubeWorm(rng.int(1, 99), rng.int(8, 14), rng.int(0, 2), 4, o)), x, y, rng.chance(0.5) ? 1 : -1));
+      else if (k < 0.25) patch.add(new SEA.Crawler(frs(`hc:${rng.int(0, 2)}`, () => SEA.hermitCrab(rng.int(1, 40), o)), x, x - 50, x + 50, ground, { speed: 4, fps: 5, hides: true }));
+      else if (k < 0.29) patch.add(new SEA.Crawler(frs(`nb:${rng.int(0, 3)}`, () => SEA.nudibranch(rng.int(0, 3), o)), x, x - 30, x + 30, ground, { speed: 1.5, fps: 3 }));
+      else if (k < 0.33) patch.add(new SEA.Crawler(frs(`sc:${rng.int(0, 2)}`, () => SEA.seaCucumber(rng.int(1, 40), 18, o)), x, x - 30, x + 30, ground, { speed: 1, fps: 2 }));
+      else if (k < 0.45 && (kind === 'nursery' || kind === 'mating' || kind === 'reef')) {
+        const v = rng.int(0, 3), h = rng.int(16, 30);
+        const f = spr(`pl:${kind}:${v}:${h}`, () => v === 0 ? SEA.flapjack(v * 9 + h, h, o) : v === 1 ? SEA.necklace(v * 9 + h, h, o) : v === 2 ? SEA.featherAlgae(v * 9 + h, h, o) : SEA.ecklonia(v * 9 + h, h + 10, o));
+        main.add(new Strand(f, x, y + 1, 18 + rng.next(), h * 0.15, rng.chance(0.5) ? 1 : -1, 0xffffffff, 0.5));
+      } else if (k < 0.52 && kind === 'dropoff') {
+        const f = spr(`gg:${rng.int(0, 3)}`, () => SEA.gorgonian(rng.int(1, 60), rng.int(16, 28), rng.int(0, 1), -Math.PI / 2, o));
+        main.add(new Strand(f, x, y + 1, -3.2, 1.2, 1, 0xffffffff, 0.6, false));
+      } else if (k < 0.58 && kind !== 'blue') {
+        const f = spr(`st:${rng.int(0, 3)}`, () => SEA.seaTulip(rng.int(1, 60), rng.int(14, 22), o));
+        main.add(new Strand(f, x, y + 1, -3.1, 2, 1, 0xffffffff, 0.8, false));
+      }
+    }
+    // a whale fall in the deep: the old bones the trench is built on
+    if (kind === 'trench') { const x = 1500; const f = spr('wf', () => SEA.whaleFall(5, 120, o)); main.add(new Prop(f, x, this.root(x, 40) + 2, -3)); }
+  }
+
   private buildLight() {
     const m = this.map, main = this.main;
     if (m.surf === null) return;
@@ -303,7 +354,7 @@ export class SeaScene {
     const top = m.water(st.cam.y - half), bot = m.water(st.cam.y + half);
     env.fogTop = top;
     env.fogBottom = bot;
-    const k = Math.max(0.2, m.light(st.cam.y)) * (1 - this.dark * 0.75);
+    const k = Math.max(0.32, m.light(st.cam.y)) * (1 - this.dark * 0.75);
     const tint: [number, number, number] = [0.86, 1.0, 1.02];
     env.ambientTop = [tint[0] * k * 1.06, tint[1] * k * 1.04, tint[2] * k * 1.04];
     env.ambientBottom = [tint[0] * k * 0.84, tint[1] * k * 0.88, tint[2] * k * 0.9];

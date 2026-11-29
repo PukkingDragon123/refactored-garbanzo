@@ -36,10 +36,11 @@ export class Moray extends Boss {
   private feedOn: Bait | null = null;
   private gripT = 0;
   constructor(readonly dens: Den[]) {
-    super(220);
+    super(280);
     this.cur = dens[0];
     this.body = new SnakeBody(MORAY, this.cur.x, this.cur.y, 1, 300, 300);
     this.tuck(this.cur);
+    this.body.mask = (x, y) => W.sc.map.cell(x, y) === 1;
     this.rad = 8; this.xp = 200; this.food = 22;
   }
   private dir(d: Den): [number, number] { return [Math.cos(d.face), Math.sin(d.face)]; }
@@ -115,7 +116,7 @@ export class Moray extends Boss {
           p.held = true; p.roll = null;
           W.sc.st.shake(5, 0.4); sfx('croc', 0.9, 0.7, b.hx);
           blood(p.x, p.y, 10, 1);
-          this.qte = new Mash({ key: 'AD', label: 'A|D', code: ['KeyA', 'ArrowLeft'], alt: ['KeyD', 'ArrowRight'], need: 10, time: 3.2, at: () => [p.x, p.y - p.len * 0.8] });
+          this.qte = new Mash({ key: 'AD', label: 'A|D', code: ['KeyA', 'ArrowLeft'], alt: ['KeyD', 'ArrowRight'], need: 10, time: 3.2, at: () => [p.x, p.y + p.len * 0.75] });
           say('IT HAS YOU - TWIST FREE!', () => [p.x, p.y - p.len], { style: 'shout', life: 2 });
         } else if (an < 1 || this.stT > 0.5) { this.st = 'over'; this.stT = 0; say('overreached!', () => [b.hx, b.hy - 10], { life: 1 }); }
         break;

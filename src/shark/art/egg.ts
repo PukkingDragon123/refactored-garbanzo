@@ -53,7 +53,7 @@ export function eggCase(w: number, h: number, torn = false): EggSprite {
     if (noise2(x / 3, y / 3, 5) > 0.82 && Math.abs(v) > 0.5) c = hex('#c8c0a0');
     // the window: thin enough to see through
     const winA = Math.abs(v) < 0.5 && Math.abs(u) < 0.7;
-    b.data[y * W + x] = winA ? (c & 0x00ffffff) | (150 << 24) : c;
+    b.data[y * W + x] = winA ? (c & 0x00ffffff) | ((Math.abs(v) < 0.3 && Math.abs(u) < 0.5 ? 96 : 140) << 24) : c;
   }
   // the ragged lip of the tear
   if (torn) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {

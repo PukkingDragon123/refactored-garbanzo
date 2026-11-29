@@ -40,7 +40,7 @@ export class EggCase {
       const pup = sharkSprites('mango', 0, 18);
       const ph = Math.floor(this.t * (4 + this.wriggle * 14)) % PHASES;
       const fr = pup.frame({ pitch: 0, phase: ph, gape: 0, roll: 1 + (Math.floor(this.t * 0.7) % 2) });
-      r.draw(fr, x + Math.round(Math.sin(this.t * 1.7) * 2), y, Math.sin(this.t * 0.5) > 0 ? 1 : -1, 1, 0, packColor(0.42, 0.3, 0.2, 1));
+      r.draw(fr, x + Math.round(Math.sin(this.t * 1.7) * 2), y, Math.sin(this.t * 0.5) > 0 ? 1 : -1, 1, 0, packColor(0.62, 0.5, 0.38, 1));
     }
     r.draw(f, x, y, 1, 1, 0);
     // the crab climbing onto it, its claw raised to strike

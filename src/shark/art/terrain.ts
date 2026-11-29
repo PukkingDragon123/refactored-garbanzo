@@ -17,7 +17,7 @@ import type { RGB, SeaMap } from '../map';
 const R = (...h: string[]) => h.map(x => hex(x));
 const ROCKS = {
   reef: R('#0e0d0c', '#181614', '#23201c', '#302b25', '#3e3830', '#4e463b', '#605648', '#746857', '#8a7c68', '#a2937c'),
-  cave: R('#07090b', '#0c1014', '#12181d', '#192127', '#212b32', '#2b373e', '#36444b', '#435259', '#526168', '#647378'),
+  cave: R('#0c1116', '#141b21', '#1c252c', '#253039', '#2f3c46', '#3b4954', '#485863', '#566873', '#687b85', '#7e9299'),
   trench: R('#030405', '#06080a', '#0a0d10', '#0f1317', '#15191e', '#1c2228', '#242b32', '#2e363e', '#3a434b', '#48525a'),
 };
 const SAND = R('#2c2a20', '#403c2c', '#58523a', '#706848', '#887e58', '#9e946a', '#b2a87e', '#c4bc94');
@@ -27,7 +27,7 @@ const SPONGE = R('#3a1a06', '#5e2c0a', '#8a4410', '#b8621a', '#e08a2a', '#f8b44a
 const MAT = R('#1a2024', '#2a3438', '#3e4c50', '#587074', '#7a9a98', '#a8c8c0');
 const BACK = {
   reef: R('#050404', '#0a0807', '#110e0c', '#181411', '#211b16'),
-  cave: R('#0a1014', '#0f171c', '#152027', '#1c2a32', '#24363f'),
+  cave: R('#121b21', '#19242b', '#212e36', '#2a3a44', '#344752'),
   trench: R('#04060a', '#070a0e', '#0b0f14', '#10161c', '#161e26'),
 };
 
@@ -47,7 +47,7 @@ export interface Chunk { x0: number; y0: number; buf: PixelBuffer }
 
 /** paint the map's rock and sand in [x0, x0 + w) x [y0, y0 + h); null when it holds nothing */
 export function paintTerrain(m: SeaMap, x0: number, y0: number, w: number, h: number): Chunk | null {
-  const M = 10, gw = w + M * 2, gh = h + M * 2;
+  const M = 16, gw = w + M * 2, gh = h + M * 2;
   const cell = new Uint8Array(gw * gh);
   let any = false;
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
@@ -144,7 +144,7 @@ export function paintTerrain(m: SeaMap, x0: number, y0: number, w: number, h: nu
         col = rampD(SPONGE, 1.6 + (1 - d) * 0.8, x, y);
       }
     }
-    buf.data[j * w + i] = mixC(col, toC(water), haze);
+    buf.data[j * w + i] = mixC(col, toC(water), kind === 'reef' ? haze : haze * 0.5);
   }
   return { x0, y0, buf };
 }
@@ -171,10 +171,10 @@ export function waterStrip(m: SeaMap, y0: number, y1: number, w = 64): PixelBuff
  * A band of reef in the haze for a parallax layer: a broken ridge of rock (its lit top edge, fissures,
  * outcrops) with stands of kelp and sea whips as silhouettes on it, all pulled toward the water colour.
  */
-export function paintBand(m: SeaMap, o: { w: number; x0: number; top: number; bot: number; haze: number; seed: number; kelp: number }): PixelBuffer {
+export function paintBand(m: SeaMap, o: { w: number; x0: number; top: number; bot: number; haze: number; seed: number; kelp: number; spires?: number }): PixelBuffer {
   const w = o.w, h = Math.ceil(o.bot - o.top);
   const b = new PixelBuffer(w, h);
-  const ridge = (x: number) => h * 0.45 + (fbm1((x + o.x0) / 90, 4, o.seed) - 0.5) * h * 0.7 - Math.max(0, fbm1((x + o.x0) / 37, 2, o.seed + 3) - 0.62) * h * 1.2;
+  const ridge = (x: number) => h * 0.45 + (fbm1((x + o.x0) / 90, 4, o.seed) - 0.5) * h * 0.7 - Math.max(0, fbm1((x + o.x0) / 37, 2, o.seed + 3) - 0.62) * h * 1.2 * (o.spires ?? 1);
   const ROCK = ROCKS[m.rock];
   for (let x = 0; x < w; x++) {
     const ry = ridge(x), ry1 = ridge(x + 1), ry0 = ridge(x - 1);

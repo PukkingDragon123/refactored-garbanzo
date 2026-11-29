@@ -21,6 +21,9 @@ interface Line {
   screen: boolean;
   id?: string;
   rate: number;
+  /** where it was last drawn (a fading line stays put and still holds its place) */
+  py?: number;
+  px?: number;
 }
 const lines: Line[] = [];
 const glyphs = new Map<string, PixelBuffer>();
@@ -42,7 +45,7 @@ const COL: Record<Style, string> = { say: '#f2ecd6', shout: '#ffd27a', whisper: 
 
 /** float a line by a world point (or a screen point with screen: true); `at` may follow something */
 export function say(text: string, at: [number, number] | (() => [number, number]), o: SayOpts = {}) {
-  const style = o.style ?? 'say', size = o.size ?? (style === 'shout' ? 'm' : 's');
+  const style = o.style ?? 'say', size = o.size ?? (style === 'shout' && text.length <= 18 ? 'm' : 's');
   if (o.id) for (const l of lines) if (l.id === o.id) l.life = Math.min(l.life, l.t + 0.01);
   const color = o.color ?? COL[style], outline = o.outline ?? '#04090b';
   const chars = [...text].map(ch => { const b = glyph(ch, size, color, outline); return { b, w: ch === ' ' ? b.w : b.w - (size === 's' ? 2 : 1) }; });
@@ -65,18 +68,24 @@ export function drawLines(dt: number) {
     l.t += dt;
     const out = l.t - l.life;
     if (out > 0.04 * l.chars.length + 0.4) { lines.splice(i, 1); i--; continue; }
-    let [x, y] = l.at();
-    if (!l.screen) [x, y] = toScreen(x, y);
-    x = Math.round(x - l.w / 2);
-    y = Math.round(y - l.h);
-    // stay on screen
-    x = Math.max(4, Math.min(G.r.VW - l.w - 4, x));
-    y = Math.max(4, Math.min(G.r.VH - l.h - 4, y));
-    // lines never sit on each other: a newer one is pushed up clear of the older
-    for (let k = 0; k < 6; k++) {
-      const hit = placed.find(([px, py, pw, ph]) => x < px + pw && x + l.w > px && y < py + ph && y + l.h > py);
-      if (!hit) break;
-      y = hit[1] - l.h - 2;
+    let x: number, y: number;
+    if (out > 0 && l.px !== undefined && l.py !== undefined) { x = l.px; y = l.py; }
+    else {
+      [x, y] = l.at();
+      if (!l.screen) [x, y] = toScreen(x, y);
+      x = Math.round(x - l.w / 2);
+      y = Math.round(y - l.h);
+      // stay on screen
+      x = Math.max(4, Math.min(G.r.VW - l.w - 4, x));
+      y = Math.max(4, Math.min(G.r.VH - l.h - 4, y));
+      // lines never sit on each other (fading ones included): a newer one is pushed up clear of the older
+      for (let k = 0; k < 8; k++) {
+        const hit = placed.find(([px, py, pw, ph]) => x < px + pw + 3 && x + l.w + 3 > px && y < py + ph + 2 && y + l.h + 2 > py);
+        if (!hit) break;
+        y = hit[1] - l.h - 3;
+        if (y < 4) { y = Math.max(4, hit[1] + hit[3] + 3); }
+      }
+      l.px = x; l.py = y;
     }
     placed.push([x, y, l.w, l.h]);
     let cx = x;

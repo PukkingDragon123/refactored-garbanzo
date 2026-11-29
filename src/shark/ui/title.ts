@@ -55,7 +55,7 @@ export class Title {
     // the O's ink column span: find it in the word's own pixels (the last glyph)
     let top = word.h;
     for (let yy = 0; yy < word.h && top === word.h; yy++) for (let xx = word.w - o.w; xx < word.w; xx++) if (word.data[yy * word.w + xx] >>> 24) { top = yy; break; }
-    const mx = x + (word.w - o.w + 3) * k, mw = (o.w - 8) * k, my = y + (top - 5) * k;
+    const mx = x + (word.w - o.w + 2) * k, mw = (o.w - 8) * k, my = y + (top - 5) * k;
     const g = G.ctx;
     g.fillStyle = '#06121a'; g.fillRect(mx - k, my - k, mw + k * 2, k * 4);
     g.fillStyle = '#fff0cc'; g.fillRect(mx, my, mw, k);

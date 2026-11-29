@@ -24,6 +24,8 @@ export class SnakeBody {
   private skip = 0;
   /** repaint every n frames (the big serpent) */
   every = 1;
+  /** pixels where this is true are not drawn (the body inside the rock) */
+  mask: ((x: number, y: number) => boolean) | null = null;
   constructor(readonly look: SerpentLook, x: number, y: number, facing: number, w: number, h: number) {
     this.painter = new SerpentPainter(look);
     this.spacing = look.length > 300 ? 3 : look.length > 150 ? 2 : 1.5;
@@ -66,6 +68,10 @@ export class SnakeBody {
         groundY: () => 1e9, flatten: 0, eye: this.eye, glow: this.glow, submerge: o.submerge, wet: 1,
       };
       this.painter.paint(b, st, this.ox, this.oy, G.time);
+      if (this.mask) {
+        const d = b.data, w = b.w;
+        for (let i = 0; i < d.length; i++) if (d[i] >>> 24 && this.mask(this.ox + (i % w), this.oy + ((i / w) | 0))) d[i] = 0;
+      }
       this.spr.upload();
     }
     this.skip--;

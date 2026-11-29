@@ -91,12 +91,12 @@ export function crayfishArt(): FishArt {
   // walking legs
   for (let i = 0; i < 4; i++) {
     const x = 0.5 + i * 0.07;
-    parts.push(tube({ pts: [[x, 0.04], [x + 0.03, 0.12], [x + 0.0, 0.2]], r: [0.016, 0.013, 0.009], ramp: shell, z: i % 2 ? 3 : 13, t: i % 2 ? 1.4 : 2.6, rings: 2, ink: true, move: () => ({ cx: x, cy: 0.04, a: Math.sin(pk('ph') * TAU + i * 1.5) * 0.3 }) }));
+    parts.push(tube({ pts: [[x, 0.05], [x + 0.03, 0.14], [x + 0.0, 0.22]], r: [0.02, 0.017, 0.012], ramp: shell, z: i % 2 ? 3 : 13, t: i % 2 ? 1.4 : 2.6, rings: 2, ink: true, move: () => ({ cx: x, cy: 0.04, a: Math.sin(pk('ph') * TAU + i * 1.5) * 0.3 }) }));
   }
   // the body: the tail's segments and the spiny carapace in one contour
   parts.push(body({
-    top: [[0.1, -0.03], [0.2, -0.055], [0.3, -0.07], [0.42, -0.08], [0.5, -0.085], [0.6, -0.095], [0.7, -0.1], [0.8, -0.09], [0.88, -0.07], [0.94, -0.045], [1.0, -0.02]],
-    bot: [[0.1, 0.03], [0.2, 0.045], [0.3, 0.05], [0.42, 0.05], [0.5, 0.045], [0.6, 0.05], [0.7, 0.055], [0.8, 0.05], [0.88, 0.04], [0.94, 0.025], [1.0, 0.0]],
+    top: [[0.1, -0.05], [0.2, -0.085], [0.3, -0.105], [0.42, -0.12], [0.5, -0.125], [0.6, -0.14], [0.7, -0.15], [0.8, -0.135], [0.88, -0.1], [0.94, -0.065], [1.0, -0.025]],
+    bot: [[0.1, 0.04], [0.2, 0.06], [0.3, 0.07], [0.42, 0.07], [0.5, 0.065], [0.6, 0.07], [0.7, 0.075], [0.8, 0.07], [0.88, 0.055], [0.94, 0.035], [1.0, 0.0]],
     back: shell, side: shell, belly: pale, zb: 0.4, zl: 0.78, light: 1.1, spec: 0.8, z: 10, headRound: 0.3,
     mark: (p, b) => {
       // the tail's segment seams; the cervical groove; spines along the carapace's top
@@ -108,8 +108,8 @@ export function crayfishArt(): FishArt {
   }));
   // the big claw, held forward
   const clawPts: Pt[] = [[0.9, 0.03], [1.05, 0.05], [1.18, 0.02]];
-  parts.push(tube({ pts: clawPts, r: [0.025, 0.028, 0.03], ramp: shell, z: 12, t: 2.8, ink: true, rings: 1, move: () => ({ cx: 0.9, cy: 0.03, a: -pk('pinch') * 0.5 }) }));
-  parts.push(blob({ pts: [[1.16, -0.01], [1.24, -0.04], [1.36, -0.03], [1.42, 0.0], [1.34, 0.02], [1.38, 0.05], [1.26, 0.06], [1.16, 0.05]], ramp: shell, z: 13, t: 3, dome: 0.6, ink: true, move: () => ({ cx: 0.9, cy: 0.03, a: -pk('pinch') * 0.5 }) }));
+  parts.push(tube({ pts: clawPts, r: [0.035, 0.04, 0.045], ramp: shell, z: 12, t: 2.8, ink: true, rings: 1, move: () => ({ cx: 0.9, cy: 0.03, a: -pk('pinch') * 0.5 }) }));
+  parts.push(blob({ pts: [[1.16, -0.03], [1.24, -0.07], [1.36, -0.06], [1.44, -0.01], [1.34, 0.02], [1.4, 0.07], [1.26, 0.09], [1.16, 0.06]], ramp: shell, z: 13, t: 3, dome: 0.6, ink: true, move: () => ({ cx: 0.9, cy: 0.03, a: -pk('pinch') * 0.5 }) }));
   // the whips
   parts.push(tube({ pts: [[0.98, -0.03], [1.15, -0.12], [1.35, -0.2], [1.55, -0.22], [1.7, -0.18]], r: [0.01, 0.008, 0.007, 0.006, 0.005], ramp: shell, z: 11, t: 3.4, minPx: 0.5, move: () => ({ cx: 0.98, cy: -0.03, a: Math.sin(pk('ph') * TAU) * 0.1 }) }));
   return { x0: -0.05, x1: 1.42, ink, parts, head: [1.0, -0.02], eye: { x: 0.95, y: -0.05, r: 0.018, iris: hex('#0a0a0a'), ring: hex('#2a1008') } };

@@ -17,7 +17,7 @@ import { addPrey, Once, overPl } from './common';
 import { say } from '../ui/text';
 import { arrowCap, dirHit } from '../ui/qte';
 import type { Dir } from '../ui/qte';
-import { blit, toScreen, text } from '../ui/overlay';
+import { blit, blitK, toScreen, text } from '../ui/overlay';
 import { sfx, bubbles } from '../fx';
 import type { Script } from './types';
 import type { Life } from '../life';
@@ -152,7 +152,7 @@ export function matingStage(): Script {
         const d = seq[Math.min(idx, seq.length - 1)];
         const [x, y] = toScreen(mate.x, mate.y - 30);
         const c = arrowCap(d, true);
-        blit(c, Math.round(x - c.w / 2), Math.round(y - c.h / 2 - Math.max(0, 1 - beatT / BEAT * 3) * 3));
+        blitK(c, Math.round(x - c.w), Math.round(y - c.h - Math.max(0, 1 - beatT / BEAT * 3) * 3), 2);
         // the phrase so far, as runes
         seq.forEach((q, i) => { if (i < idx) { const cc = arrowCap(q); blit(cc, Math.round(x - seq.length * 7 + i * 14), Math.round(y - 24)); } });
       }
@@ -161,10 +161,10 @@ export function matingStage(): Script {
         const [x, y] = toScreen(p.x, p.y - 30);
         // the beat: beads closing in on the moment
         const k = clamp(1 - Math.abs(beatT) / (BEAT / 2));
-        const R = 18 - k * 8;
+        const R = 24 - k * 10;
         G.ctx.fillStyle = Math.abs(beatT) < 0.26 ? '#ffd27a' : '#5a6a70';
         for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; G.ctx.fillRect(Math.round(x + Math.cos(a) * R), Math.round(y + Math.sin(a) * R), 2, 2); }
-        if (idx < seq.length) { const c = arrowCap(seq[idx], flash ? flash.ok && flash.t > 0 : false); blit(c, Math.round(x - c.w / 2), Math.round(y - c.h / 2)); }
+        if (idx < seq.length) { const c = arrowCap(seq[idx], flash ? flash.ok && flash.t > 0 : false); blitK(c, Math.round(x - c.w), Math.round(y - c.h), 2); }
         if (flash && flash.t > 0) { const tb = text(flash.ok ? 'YES' : 'MISS', { font: 'bold', color: flash.ok ? '#ffd27a' : '#ff6a4a', outline: '#04080a' }); blit(tb, Math.round(x - tb.w / 2), Math.round(y + 14)); }
       }
       if (ph === 'show' || ph === 'echo') {
@@ -172,11 +172,12 @@ export function matingStage(): Script {
         const tb = text('BOND', { font: 'tiny', color: '#f2d6a0', outline: '#04080a' });
         const VW = G.r.VW;
         blit(tb, Math.round(VW / 2 - 60), G.r.VH - 26);
-        const n = 18 * 3;
+        const n = 18;
         for (let i = 0; i < 40; i++) { G.ctx.fillStyle = i / 40 < bond / n ? '#f2863a' : '#2a383e'; G.ctx.fillRect(Math.round(VW / 2 - 36 + i * 2), G.r.VH - 24, 2, 3); }
       }
     },
     boss: () => null,
+    dbg: () => ({ ph, seq, idx, beatT, hits, phrase, spots: spots.map(q => [q.x, q.y, q.done]) }),
   };
   function layEggs() {
     for (let i = 0; i < 3; i++) {

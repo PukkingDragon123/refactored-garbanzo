@@ -13,6 +13,8 @@ import type { Params } from './core';
 import { fitUI, dropTextCache } from './ui/overlay';
 import { clearGlyphs } from './ui/text';
 import { Life } from './life';
+import { W } from './world';
+import { RUN } from './skills';
 
 const q = new URLSearchParams(location.search);
 const num = (k: string) => (q.has(k) ? +(q.get(k) ?? 0) : null);
@@ -60,7 +62,7 @@ function boot() {
   (document.getElementById('boot') as HTMLElement).remove();
   if (q.get('gallery')) { void import('./debug').then(m => m.gallery(q.get('gallery')!)); return; }
   const life = new Life();
-  (window as unknown as { __mango: Life }).__mango = life;
+  Object.assign(window as object, { __mango: life, __W: W, __RUN: RUN, __G: G });
   life.start();
   let last = performance.now();
   const frame = (now: number) => {

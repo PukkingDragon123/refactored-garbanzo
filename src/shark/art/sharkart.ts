@@ -20,7 +20,7 @@ import { pal, tone, body, fin, blob, fan, pose, smooth, segDist, hash } from '..
 import type { FishArt, Pt, Part, Ramp } from '../../art/v12/dive/fishkit';
 
 export type Kin = 'mango' | 'sister' | 'mate';
-export interface SharkLook { stage: number; kin: Kin }
+export interface SharkLook { stage: number; kin: Kin; len?: number }
 
 const grey = (r: Ramp, k: number): Ramp => r.map(c => mix(c, hex('#5a5e5c'), k));
 
@@ -61,7 +61,7 @@ const MOUTH = pal('#160507', '#2a0a0e', '#441216', '#621c22', '#862c30', '#ac444
 /** the shape for a life stage: girth (y scale), head size, eye size */
 function build(stage: number) {
   return [
-    { g: 1.42, head: 1.2, eye: 1.7, fin: 0.9 },
+    { g: 1.36, head: 1.18, eye: 1.7, fin: 1.2 },
     { g: 1.22, head: 1.1, eye: 1.3, fin: 1.05 },
     { g: 1.14, head: 1.04, eye: 1.1, fin: 1.15 },
     { g: 1.22, head: 1.08, eye: 1.0, fin: 1.25 },
@@ -83,7 +83,7 @@ export function sharkArt(l: SharkLook): FishArt {
   const SL: [number, number][] = [[0.842, 0.03], [0.83, 0.033], [0.818, 0.034], [0.806, 0.033], [0.794, 0.03]].map(([x, h]) => [x, h * g] as [number, number]);
   const slitX = (k: number, y: number) => SL[k][0] - Math.pow((y - 0.012 * g) / SL[k][1], 2) * 0.006;
   // saddles: across the back from the nape to the tail (centre, half-width)
-  const SAD: [number, number][] = [[0.875, 0.018], [0.765, 0.026], [0.655, 0.028], [0.548, 0.027], [0.448, 0.025], [0.36, 0.022], [0.285, 0.019], [0.225, 0.016]];
+  const SAD: [number, number][] = (st < 2 ? [] as [number, number][] : [[0.875, 0.018]] as [number, number][]).concat([ [0.765, 0.026], [0.655, 0.028], [0.548, 0.027], [0.448, 0.025], [0.36, 0.022], [0.285, 0.019], [0.225, 0.016]]);
   const fk = B0.fin;
   const parts: Part[] = [];
   const pivot: Pt = [0.77, 0.05 * g];
@@ -96,7 +96,7 @@ export function sharkArt(l: SharkLook): FishArt {
     when: () => !!pose().far,
   }));
   // the tail: long and low, the upper lobe with its terminal lobe, a small lower lobe
-  const tu = fk * (st === 0 ? 0.9 : 1.05);
+  const tu = fk * 1.05;
   parts.push(fin({
     pts: ([[0.26, -0.03], [0.2, -0.04], [0.14, -0.054], [0.085, -0.07], [0.042, -0.084], [0.012, -0.094], [-0.004, -0.09], [0.004, -0.076], [0.024, -0.066], [0.03, -0.05], [0.05, -0.04], [0.08, -0.026], [0.11, -0.008], [0.124, 0.012], [0.11, 0.03], [0.094, 0.054], [0.106, 0.058], [0.14, 0.042], [0.19, 0.028], [0.23, 0.02], [0.26, 0.018]] as Pt[]).map(([x, y]) => [x, y * tu * g] as Pt),
     rays: ([[[0.25, -0.026], [0.01, -0.088]], [[0.24, -0.018], [0.04, -0.06]], [[0.23, -0.008], [0.1, -0.012]], [[0.23, 0.006], [0.115, 0.02]], [[0.23, 0.014], [0.1, 0.052]]] as [Pt, Pt][]).map(([a, b]) => [[a[0], a[1] * tu * g], [b[0], b[1] * tu * g]] as [Pt, Pt]),
@@ -117,7 +117,7 @@ export function sharkArt(l: SharkLook): FishArt {
   parts.push(fin({ pts: ([[0.5, 0.054], [0.482, 0.074], [0.46, 0.088], [0.442, 0.09], [0.444, 0.08], [0.45, 0.068], [0.44, 0.056], [0.47, 0.052]] as Pt[]).map(([x, y]) => [x, y * g] as Pt), rays: [[[0.48, 0.056 * g], [0.45, 0.088 * g]]], ramp: finM, z: 4, t: 2.6, alpha: 255, rayK: 0.3 }));
   if (kin === 'mango' && st >= 3) parts.push(fin({ pts: [[0.47, 0.06 * g], [0.43, 0.074 * g], [0.4, 0.08 * g], [0.398, 0.075 * g], [0.43, 0.064 * g], [0.452, 0.058 * g]], rays: [], ramp: finM, z: 3.5, t: 2.2, alpha: 255, rayK: 0 }));
   // the first dorsal: falcate, the ember trailing edge; the old one's torn notch
-  const dk = fk * (st === 0 ? 0.82 : 1);
+  const dk = fk * (st === 0 ? 0.95 : 1);
   const D = (x: number, y: number): Pt => [x, -0.07 * g + (y + 0.07) * dk];
   parts.push(fin({
     pts: [D(0.66, -0.072), D(0.648, -0.1), D(0.632, -0.128), D(0.612, -0.152), D(0.594, -0.168), D(0.582, -0.174), D(0.577, -0.168), D(0.578, -0.152), D(0.582, -0.138), D(0.574, -0.126), D(0.57, -0.108), D(0.562, -0.09), D(0.548, -0.076), D(0.532, -0.07), D(0.56, -0.066), D(0.62, -0.068)],
@@ -202,15 +202,15 @@ export function sharkArt(l: SharkLook): FishArt {
       // the pup's yolk scar: a pale crease on the belly between the pectorals
       if (st === 0 && b.zone === 2 && Math.abs(p.x - 0.7) < 0.012 && b.v > 0.8) return tone(EMBER, 4);
       // saddles: across the back; bold and reaching the flank on the young, rings on the grown
-      if (b.zone < 2 || (st === 0 && b.v < 0.8)) {
-        const reach = st === 0 ? 0.74 : st === 1 ? 0.62 : st === 2 ? 0.52 : 0.44;
+      if (b.zone < 2) {
+        const reach = st === 0 ? 0.6 : st === 1 ? 0.58 : st === 2 ? 0.52 : 0.44;
         for (const [cx, hw0] of SAD) {
           const hw = hw0 * (1 - b.v * 0.45);
           const dx = Math.abs(p.x - cx + Math.sin(p.y * 90 + cx * 40) * 0.003);
           if (dx > hw || b.v > reach) continue;
           const rim = dx > hw - 1.15 / S || b.v > reach - 0.9 / Math.max(4, b.Hpx);
           if (st >= 3) return rim ? tone(saddle, 1 + b.t * 0.3) : null;
-          if (st === 2) return rim ? tone(saddle, 0.8 + b.t * 0.3) : tone(b.ramp, b.t - 1.1);
+          if (st === 2 || st === 0) return rim ? tone(saddle, 0.8 + b.t * 0.3) : tone(b.ramp, b.t - 1.1);
           return rim ? tone(saddle, 0.6 + b.t * 0.25) : tone(saddle, 1.8 + b.t * 0.35);
         }
       }
@@ -242,7 +242,7 @@ export function sharkArt(l: SharkLook): FishArt {
   const iris: C = l.kin === 'sister' ? hex('#c8b048') : l.kin === 'mate' ? hex('#b8d070') : st >= 4 ? hex('#a8a28a') : hex('#e09038');
   return {
     x0: 0, x1: 1, ink, parts, sweepX: 0.6, sweepA: 0.9, head: [0.97, 0.01],
-    eye: { x: 0.912, y: -0.022 * g, r: 0.0125 * B0.eye, iris, ring: st >= 4 ? hex('#8a8a82') : hex('#3a2410'), pupil: hex('#030405'), slit: true, pupilR: 0.36 },
+    eye: { x: 0.912, y: -0.022 * g, r: Math.max(0.0125 * B0.eye, l.len ? 1.25 / l.len : 0), iris, ring: st >= 4 ? hex('#8a8a82') : hex('#3a2410'), pupil: hex('#030405'), slit: true, pupilR: 0.36 },
   };
 }
 

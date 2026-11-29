@@ -31,8 +31,9 @@ export class Sister extends Boss {
   private orbit = rand.range(0, 6);
   private charge = false;
   private lunges = 0;
+  private evadeCd = 0;
   constructor(x: number, y: number, readonly grown: boolean) {
-    super(grown ? 230 : 64);
+    super(grown ? 360 : 90);
     this.name = grown ? 'Your sister, grown' : 'Your sister';
     this.sub = grown ? 'the rival for the mating grounds' : 'the nursery duel';
     this.body = new SharkBody('sister', grown ? 3 : 0, grown ? 70 : 24, x, y);
@@ -41,12 +42,17 @@ export class Sister extends Boss {
     this.food = 0; this.xp = grown ? 160 : 50;
   }
   get dmg() { return this.grown ? 16 : 7; }
-  protected mult(_k: HitKind) { return this.st === 'dazed' || this.st === 'recover' ? 2 : 1; }
+  protected mult(_k: HitKind) { return this.st === 'dazed' ? 2 : 1; }
   protected onHit(_d: number, kind: HitKind) {
     if (kind === 'bite') {
       sfx('emoteAngry', 0.25, this.grown ? 0.7 : 1.2, this.x);
       // a bite in the middle of her tell knocks her out of it
-      if (this.st === 'tell' || this.st === 'circle') { this.st = 'recover'; this.stT = 0; }
+      if (this.st === 'tell' || this.st === 'circle') {
+        // she twists away from the bite
+        this.st = 'recover'; this.stT = 0.3;
+        const p = W.pl, a = Math.atan2(this.body.y - p.y, this.body.x - p.x);
+        this.body.vx += Math.cos(a) * (this.grown ? 160 : 110); this.body.vy += Math.sin(a) * (this.grown ? 160 : 110);
+      }
     }
   }
   protected onDefeat() {
@@ -65,6 +71,14 @@ export class Sister extends Boss {
     b.gape = 0;
     switch (this.st) {
       case 'circle': {
+        this.evadeCd -= dt;
+        // too close: she slips aside
+        if (d < (this.grown ? 60 : 34) && this.evadeCd <= 0 && rand.chance(0.6)) {
+          this.evadeCd = this.grown ? 1.1 : 1.5;
+          const s = rand.chance(0.5) ? 1 : -1, n = d || 1;
+          b.vx += (-dy / n) * s * sp * 2.2 - (dx / n) * sp; b.vy += (dx / n) * s * sp * 2.2 - (dy / n) * sp;
+          bubbles(b.x, b.y, 4, 3);
+        }
         this.orbit += dt * (this.grown ? 0.9 : 1.2);
         const tx = p.x + Math.cos(this.orbit) * R0, ty = p.y + Math.sin(this.orbit) * R0 * 0.6;
         b.steer(tx, ty, sp, 3, dt);

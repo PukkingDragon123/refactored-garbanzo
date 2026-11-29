@@ -76,7 +76,7 @@ function denCell(dens: Den[], x: number, y: number): boolean {
     // the mouth of the den runs out to the open water along its face
     const fx = Math.cos(d.face), fy = Math.sin(d.face);
     const along = dx * fx + dy * fy, across = Math.abs(-dx * fy + dy * fx);
-    if (along > 0 && along < d.r * 2.2 && across < d.r * (0.72 - along / (d.r * 6))) return true;
+    if (along > 0 && along < d.r * 1.3 && across < d.r * (0.85 - along / (d.r * 2.2)) * (0.85 + noise1(along * 0.4 + d.y, 3) * 0.3)) return true;
   }
   return false;
 }
@@ -154,22 +154,22 @@ function dropoff(): SeaMap {
   // the massif: a mountain of rock out of the deep floor, tunnelled through
   const massTop = (x: number) => 430 + (fbm1(x / 150, 4, 41) - 0.5) * 120 + Math.pow(Math.abs(x - 2650) / 950, 3) * 600;
   const tunnels: Tunnel[] = [
-    [[1640, 720, 30], [1900, 700, 34], [2150, 660, 30], [2380, 700, 36], [2600, 690, 40]],
-    [[2150, 660, 28], [2120, 520, 26], [2180, 420, 30]],
-    [[2380, 700, 30], [2460, 820, 32], [2700, 860, 34], [2980, 820, 34]],
-    [[2600, 690, 40], [2820, 660, 70], [2980, 680, 80], [3120, 700, 64]],
-    [[3120, 700, 50], [3330, 640, 36], [3560, 560, 30]],
-    [[2980, 820, 34], [3100, 760, 40]],
+    [[1640, 720, 30], [1900, 700, 34], [2150, 680, 32], [2400, 705, 34], [2700, 700, 36], [2820, 700, 40]],
+    [[2150, 680, 28], [2130, 540, 26], [2180, 420, 30]],
+    [[2980, 700, 36], [3330, 640, 34], [3560, 560, 30]],
+    [[2400, 705, 26], [2520, 800, 28], [2760, 790, 30], [2850, 760, 30]],
   ];
-  const dens: Den[] = [
-    { x: 2890, y: 590, r: 15, face: Math.PI / 2 }, { x: 3060, y: 778, r: 15, face: -Math.PI / 2 },
-    { x: 3190, y: 650, r: 14, face: Math.PI }, { x: 2760, y: 730, r: 14, face: -0.3 },
-  ];
+  // the moray's chamber: an oval hall, crevices round its walls facing in
+  const CH = { x: 2900, y: 700, rx: 150, ry: 92 };
+  const dens: Den[] = [-1.9, -0.9, 0.2, 1.3, 2.4].map(a => ({
+    x: CH.x + Math.cos(a) * (CH.rx + 8), y: CH.y + Math.sin(a) * (CH.ry + 8), r: 13, face: Math.atan2(-Math.sin(a) * CH.rx, -Math.cos(a) * CH.ry),
+  }));
+  const inHall = (x: number, y: number) => ((x - CH.x) / CH.rx) ** 2 + ((y - CH.y) / CH.ry) ** 2 < 1 + (fbm2(x / 30, y / 30, 2, 9) - 0.5) * 0.3;
   const inMass = (x: number, y: number) => x > 1600 && x < 3700 && y > massTop(x);
   const m = base({
     id: 'dropoff', name: 'The Drop-off', W, H: 1000, zoom: 1.5, floor: fl, rock: 'cave',
     water: y => (y < 420 ? lerp3([0.26, 0.54, 0.64], [0.1, 0.26, 0.38], clamp(y / 420)) : lerp3([0.1, 0.26, 0.38], [0.01, 0.04, 0.1], clamp((y - 420) / 500))),
-    light: y => 1 - clamp(y / 900) * 0.8,
+    light: y => 1 - clamp(y / 900) * 0.62,
     sand: x => (x > 880 && x < 1060 ? 0 : x < 880 ? 7 : 4 + noise1(x / 50, 9) * 5),
     stalked: [[100, 380, 1.1], [520, 760, 1]],
     grass: [[380, 520, 1]],
@@ -180,7 +180,7 @@ function dropoff(): SeaMap {
     if (!inMass(x, y)) return 0;
     if (denCell(dens, x, y)) return 2;
     const wob = (fbm2(x / 40, y / 40, 2, 7) - 0.5) * 26;
-    return inTunnels(tunnels, x, y, wob) ? 2 : 1;
+    return inHall(x, y) || inTunnels(tunnels, x, y, wob) ? 2 : 1;
   };
   return m;
 }
@@ -221,12 +221,13 @@ function mating(): SeaMap {
 
 // ------------------------------------------------------------------ 7 the trench
 function trench(): SeaMap {
-  const W = 2200, H = 1900;
-  const wallL = (y: number) => 280 + (fbm1(y / 120, 4, 81) - 0.5) * 220 + (y > 1150 ? -Math.min(1, (y - 1150) / 160) * 160 : 0);
-  const wallR = (y: number) => 1900 + (fbm1(y / 130, 4, 82) - 0.5) * 220 + (y > 1150 ? Math.min(1, (y - 1150) / 160) * 160 : 0);
-  const fl = (x: number) => 1820 + (fbm1(x / 160, 3, 83) - 0.5) * 60 - crag(x, 700, 120, 80, 84) - crag(x, 1600, 160, 110, 85);
+  const W = 2200, H = 1780;
+  const open = (y: number) => (y > 1150 ? Math.min(1, (y - 1150) / 180) : 0);
+  const wallL = (y: number) => 640 + (fbm1(y / 120, 4, 81) - 0.5) * 260 - open(y) * 330;
+  const wallR = (y: number) => 1560 + (fbm1(y / 130, 4, 82) - 0.5) * 260 + open(y) * 330;
+  const fl = (x: number) => 1700 + (fbm1(x / 160, 3, 83) - 0.5) * 50 - crag(x, 640, 90, 70, 84) - crag(x, 1580, 110, 90, 85);
   // ledges sticking out of the walls on the way down
-  const ledges: [number, number, number, number][] = [[520, 360, 120, 30], [1660, 620, 140, 34], [560, 900, 160, 36], [1620, 1100, 130, 30]];
+  const ledges: [number, number, number, number][] = [[800, 360, 120, 26], [1420, 620, 130, 30], [820, 900, 150, 32], [1400, 1080, 120, 28]];
   const m = base({
     id: 'trench', name: 'The Trench', W, H, surf: null, zoom: 1, floor: fl, rock: 'trench',
     water: y => lerp3([0.06, 0.16, 0.26], [0.0, 0.01, 0.03], clamp(y / 1500)),

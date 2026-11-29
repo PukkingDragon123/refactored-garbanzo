@@ -23,7 +23,7 @@ const sprites = new Map<string, PoseSprites>();
 export function sharkSprites(kin: Kin, stage: number, len: number) {
   const k = `${kin}:${stage}:${len}`;
   let s = sprites.get(k);
-  if (!s) { s = new PoseSprites(sharkArt({ stage, kin }), len, sharkPose); sprites.set(k, s); }
+  if (!s) { s = new PoseSprites(sharkArt({ stage, kin, len }), len, sharkPose); sprites.set(k, s); }
   return s;
 }
 
@@ -227,8 +227,13 @@ export class Shark {
     this.turnT = Math.max(0, this.turnT - dt);
     this.phase += dt * (1.6 + sp / this.len * 1.6 + (sprint ? 2 : 0));
     // ---- hunger, venom, grace
-    R.hunger = Math.max(0, R.hunger - dt * (has('scent') ? 0.45 : 0.7));
+    if (this.visible) R.hunger = Math.max(0, R.hunger - dt * (has('scent') ? 0.45 : 0.7));
     if (R.hunger <= 0 && !R.god) R.hp -= dt * 1.5;
+    // the stomach growls when it is empty
+    if (this.visible && R.hunger < 18 && Math.floor(G.time / 9) !== Math.floor((G.time - dt) / 9)) {
+      sfx('growl', 0.5, 1.3 - this.len / 200, this.x);
+      say(R.hunger <= 0 ? 'starving...' : 'hungry...', () => [this.x, this.y - this.len * 0.6], { style: 'whisper', life: 1.8, id: 'hungry' });
+    }
     if (this.venom > 0) { this.venom -= dt; if (!R.god) R.hp -= dt * 3; if (rand.chance(dt * 8)) bubbles(this.x, this.y, 1); }
     this.hurtT = Math.max(0, this.hurtT - dt);
     this.still = sp < 8 ? this.still + dt : 0;
