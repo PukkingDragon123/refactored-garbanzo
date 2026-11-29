@@ -10,9 +10,23 @@
 import { PixelBuffer } from '../../pixel';
 import { C, hex, mix, rgba, shade } from '../../color';
 import { bayer, clamp, hash2, noise1, noise2 } from '../../../core/math';
-import {
-  BOULDERS, CRAY_HOLES, GROPER_CAVE, PPM, SURF, WALL_CAVES, WALLS, baseY, boulderAt, boulderShape, depthAt, floorAt, groveAt, inWall, waterRGB, zoneAt,
-} from '../../../game/v12/dive/layout';
+import type { SeaMap } from '../sea/seamap';
+import { crustPatch, deepSponge, jewelCarpet, turfTuft, whaleFall, zoanthidMat, cupCorals, bryozoan } from '../sea/colonial';
+import { stamp } from '../sea/kit';
+import type { Sprite } from '../../jungle-core';
+
+// ------------------------------------------------------------------ the map being painted
+// (set by paintFloor for the duration of one paint: every helper below reads the map through these)
+let M: SeaMap;
+const floorAt = (x: number) => M.floorAt(x);
+const baseY = (x: number) => M.baseY(x);
+const depthAt = (y: number) => M.depthAt(y);
+const zoneAt = (x: number) => M.zoneAt(x);
+const waterRGB = (z: number, d: number) => M.waterRGB(z, d);
+const boulderAt = (x: number) => M.boulderAt(x);
+const boulderShape = (i: number, u: number) => M.boulderShape(i, u);
+const inWall = (x: number) => M.inWall(x);
+const groveAt = (x: number) => (M.groveAt ? M.groveAt(x) : 0);
 
 const r = (...h: string[]) => h.map(x => hex(x));
 export const SAND = r('#2e2c22', '#47432f', '#625c40', '#7c7452', '#948b64', '#a8a076', '#bab38a', '#ccc6a2');
@@ -40,10 +54,11 @@ export interface Chunk { x0: number; y0: number; buf: PixelBuffer }
 export const PLANE = 64;
 
 /** each drop-off wall's face: for every row from its lip to its foot, the x where the water starts */
-let faces: { yTop: number; yBot: number; fx: number[] }[] | null = null;
+const FACES = new WeakMap<SeaMap, { yTop: number; yBot: number; fx: number[] }[]>();
 function wallFaces() {
-  if (faces) return faces;
-  faces = WALLS.map(([a, e]) => {
+  const got = FACES.get(M);
+  if (got) return got;
+  const faces = M.walls.map(([a, e]) => {
     const yTop = Math.round(floorAt(a - 6)), yBot = Math.round(floorAt(e + 6));
     const fx: number[] = [];
     let x = a - 8;
@@ -53,6 +68,7 @@ function wallFaces() {
     }
     return { yTop, yBot, fx };
   });
+  FACES.set(M, faces);
   return faces;
 }
 /** how far (px) left of a wall's face a point is (Infinity when it is not behind a face) */
@@ -66,15 +82,13 @@ function faceDist(x: number, y: number): number {
   return best;
 }
 
-/** sediment the floor is made of at x, y (0 sand, 1 gravel and shell hash between the boulders, 2 bedrock);
- *  the borders wander with depth so no material ends in a straight line */
+/** sediment the floor is made of at x, y (0 sand, 1 gravel and shell hash, 2 bedrock): the map's own,
+ *  or by zone (rock platforms in the shallows, gravel tongues on the reef, sand and silt beyond) */
 function sediment(x: number, y = 0): number {
-  const xx = x + (noise1(y * 0.045 + x * 0.004, 5) - 0.5) * 18 + (y > 0 ? 0 : 0);
-  if (xx > 1420 && xx < 2380) return 1;
-  // (the gravel at the second wall's foot spills back over the bedrock in tongues, not a straight edge)
-  if (xx > 2640 && xx < 3800) return xx + (noise1(y * 0.06 + x * 0.012, 9) - 0.5) * 110 > 3345 ? 1 : 2;
-  // reef rock platforms in the shallows, crusted pink
-  if (xx > 440 && xx < 1420) return noise1(xx * 0.012, 7) > 0.62 ? 2 : 0;
+  if (M.sediment) return M.sediment(x, y);
+  const xx = x + (noise1(y * 0.045 + x * 0.004, 5) - 0.5) * 18, z = zoneAt(xx);
+  if (z < 1) return noise1(xx * 0.012, 7) > 0.62 ? 2 : 0;
+  if (z < 2) return noise1(xx * 0.006, 8) > 0.5 ? 1 : noise1(xx * 0.012, 7) > 0.7 ? 2 : 0;
   return 0;
 }
 
@@ -82,7 +96,8 @@ function sediment(x: number, y = 0): number {
  * Paint the floor from x0 over w columns, from just above the floor line to `bot` (world y).
  * Returns the chunk and where its top-left sits in the world.
  */
-export function paintFloor(x0: number, w: number, bot: number): Chunk {
+export function paintFloor(map: SeaMap, x0: number, w: number, bot: number): Chunk {
+  M = map;
   let top = 1e9;
   for (let x = x0 - 2; x < x0 + w + 2; x++) top = Math.min(top, floorAt(x));
   const y0 = Math.floor(top) - 6;
@@ -124,7 +139,7 @@ export function paintFloor(x0: number, w: number, bot: number): Chunk {
     let apron: { fy: number; d: number } | null = null;
     /** under that plane, the lower floor's body (the wall's own pattern stops there) */
     let footBody = Infinity, footY = 0, footD = 0;
-    for (const [, e] of WALLS) {
+    for (const [, e] of M.walls) {
       // (the lower floor's own line just past the wall, under any boulder sitting at the foot: the rows
       //  its plane takes there)
       const d = e + 2 - x, fY = Math.round(baseY(e + 6)) + 1;
@@ -159,7 +174,8 @@ export function paintFloor(x0: number, w: number, bot: number): Chunk {
         const sed = sediment(x, y);
         c = sed === 2 || (wallRock && !onApron) ? rockPlane(x, y, e, z) : sedPx(x, y, e, sed, z);
         // the sand in a boulder's shadow, just in front of it
-        if (ao > 0 && e < 10) c = shade(c, -0.24 * ao * (1 - e / 10));
+        // (a scour moat right at the foot, where the surge has dug the sand out, its far lip lit)
+        if (ao > 0 && e < 10) c = shade(c, -0.24 * ao * (1 - e / 10) - (e < 3 && ao > 0.55 && bayer(x, y) < ao ? 0.2 : 0) + (e >= 3 && e < 4 && ao > 0.7 ? 0.14 : 0));
         // under the kelp the floor lies in the canopy's dappled shade (blotches with gaps of light)
         const gv = groveAt(x);
         if (gv > 0.05 && x < 1450) {
@@ -188,10 +204,11 @@ export function paintFloor(x0: number, w: number, bot: number): Chunk {
   }
   // details on top of the painted ground
   detailWalls(b, x0, y0, w);
-  for (const hx of CRAY_HOLES) if (hx > x0 - 20 && hx < x0 + w + 20) crayHole(b, x0, y0, hx);
-  for (const [cx, dm, cw, ch] of WALL_CAVES) if (cx > x0 - 60 && cx < x0 + w + 60) cave(b, x0, y0, cx, SURF + dm * PPM, cw, ch, 3);
-  if (GROPER_CAVE.x > x0 - 80 && GROPER_CAVE.x < x0 + w + 80) groperCave(b, x0, y0);
+  for (const hx of M.crayHoles ?? []) if (hx > x0 - 20 && hx < x0 + w + 20) crayHole(b, x0, y0, hx);
+  for (const [cx, dm, cw, ch] of M.caves ?? []) if (cx > x0 - 60 && cx < x0 + w + 60) cave(b, x0, y0, cx, M.surf + dm * M.ppm, cw, ch, 3);
+  if (M.bigCave && M.bigCave.x > x0 - 80 && M.bigCave.x < x0 + w + 80) groperCave(b, x0, y0, M.bigCave);
   turfAndCrust(b, x0, y0, w, F, BO, col);
+  life(b, x0, y0, w, F, BO, col);
   void get;
   return { x0, y0, buf: b };
 }
@@ -228,9 +245,9 @@ function sedPx(x: number, y: number, dy: number, sed: number, z: number): C {
     const cs = dy > 34 ? 5 : dy > 14 ? 4 : 3;
     const cy = Math.floor(y / (cs - 1)), cx = Math.floor((x + (cy % 2) * 2) / cs);
     const hx = hash2(cx, cy, 17);
-    const px = cx * cs - (cy % 2) * 2 + 1 + Math.floor(hx * (cs - 2)), py = cy * (cs - 1) + 1;
+    const px = cx * cs - (cy % 2) * 2 + 1 + Math.floor(hx * (cs - 2)), py = cy * (cs - 1) + 1 + (hash2(cx, cy, 19) < 0.4 ? 1 : 0);
     const ddx = x - px, ddy = y - py;
-    let f = 3.4 + (noise2(x * 0.05, y * 0.1, 21) - 0.5) * 1.6 + (bayer(x, y) - 0.5) * 0.5;
+    let f = 3.4 + (noise2(x * 0.05, y * 0.1, 21) - 0.5) * 1.6 + (bayer(x, y) - 0.5) * 0.5 + (hash2(cx, cy, 23) - 0.5) * 1.4;
     if (hx > 0.25 && ddx >= -1 && ddx <= 1 && ddy >= -1 && ddy <= 0) f += ddy < 0 ? (ddx < 1 ? 2.2 : 1.4) : (ddx > 0 ? 0.4 : 1.2);
     else if (hx > 0.25 && ddy === 1 && ddx >= -1 && ddx <= 1) f -= 1.2;
     if (dy < 1) f = 6;
@@ -238,6 +255,23 @@ function sedPx(x: number, y: number, dy: number, sed: number, z: number): C {
     if (hx < 0.05 && ddx === 0 && ddy === 0) c = hex('#e6dccc');
     else if (hx > 0.97 && ddy <= 0 && Math.abs(ddx) <= 1) c = CORAL[4];
     return deep > 0 ? mix(c, pick(SAND_DEEP, f), deep) : c;
+  }
+  // the deep floor: soft silt, no ripples; burrow holes with a lit rim, little mounds, a worm's track
+  if (deep > 0.55) return silt(x, y, dy, deep);
+  // rubble patches: broken shell and coralline fragments the swell has piled in the hollows
+  const rub = noise2(x * 0.018, y * 0.05 + 3, 61);
+  if (rub > 0.7 && dy > 2 && z > 0.3) {
+    const cs = dy > 30 ? 4 : 3;
+    const cy2 = Math.floor(y / (cs - 1)), cx2 = Math.floor((x + (cy2 % 2) * 2) / cs);
+    const hh = hash2(cx2, cy2, 63);
+    const px2 = cx2 * cs - (cy2 % 2) * 2 + 1, py2 = cy2 * (cs - 1) + 1;
+    const ddx = x - px2, ddy = y - py2;
+    if (hh > 0.35 && ddx >= 0 && ddx <= 1 && ddy >= -1 && ddy <= 0) {
+      const k2 = hash2(cx2, cy2, 65);
+      const top = ddy < 0;
+      return k2 < 0.35 ? pick(CORAL, top ? 5 : 3) : k2 < 0.6 ? (top ? hex('#efe6d4') : hex('#b4a890')) : pick(GRAVEL, top ? 5 : 3);
+    }
+    if (hh > 0.35 && ddy === 1 && ddx >= 0 && ddx <= 1) return pick(SAND, 2);
   }
   // sand ripples on the plane: crests run across, their spacing widening as they come toward the viewer;
   // each a lit crest row and a shadowed trough under it
@@ -261,6 +295,28 @@ function sedPx(x: number, y: number, dy: number, sed: number, z: number): C {
   else if (g2 > 0.991 && dy > 1) c = pick(ROCK, 3 + (y % 2));
   else if (g2 > 0.986 && dy > 1) c = pick(SAND, 3);
   return c;
+}
+
+/** silt: fine, pale and soft; burrows (a dark hole, a lit lip above it), mounds, wandering tracks */
+function silt(x: number, y: number, dy: number, deep: number): C {
+  let f = 4.4 + (noise2(x * 0.03, y * 0.08, 71) - 0.5) * 1.2 + (bayer(x, y) - 0.5) * 0.5;
+  if (dy < 1.2) f = 6.6; else if (dy < 2.4) f = 5.6;
+  // mounds: soft lumps lit on their upper side
+  const mo = noise2(x * 0.09, y * 0.22, 73), mu = noise2(x * 0.09, (y - 1) * 0.22, 73);
+  if (mo > 0.66) f += mu < mo ? 0.8 : -0.2;
+  // burrows
+  const bx = Math.floor(x / 9), by2 = Math.floor(y / 6), hb = hash2(bx, by2, 75);
+  if (hb < 0.18 && dy > 3) {
+    const cx2 = bx * 9 + 3 + Math.floor(hash2(bx, by2, 77) * 3), cy2 = by2 * 6 + 3;
+    if (y === cy2 && (x === cx2 || x === cx2 + 1)) f = 1.2;
+    else if (y === cy2 - 1 && x >= cx2 - 1 && x <= cx2 + 2) f = 6.2;
+    else if (y === cy2 + 1 && x >= cx2 && x <= cx2 + 1) f = 3.4;
+  }
+  // a track: a sea cucumber's or a crab's, meandering across
+  const tr = Math.abs(noise1(x * 0.02, 79) * 40 - (y % 40));
+  if (tr < 0.6 && dy > 4 && noise1(x * 0.05, 81) > 0.45) f -= 0.9;
+  const c = pick(SAND_DEEP, f);
+  return deep < 1 ? mix(pick(SAND, f), c, clamp((deep - 0.55) / 0.3)) : c;
 }
 
 /** reef rock seen from above on the plane: plates and pits, pink crust patches with lit lips, turf tufts */
@@ -324,7 +380,7 @@ function blockRock(x: number, y: number): number {
  * the shadowed foot, a few bold cracks with a lit lip, mottled lichen-like patches, a crevice where two meet.
  */
 function boulderPx(x: number, y: number, bi: number, fy: number, by: number, ci: number, BO: (ReturnType<typeof boulderAt>)[]): C {
-  const [cx, hw] = BOULDERS[bi];
+  const [cx, hw] = M.boulders[bi];
   const u = (x - cx) / hw;
   const sh = boulderShape(bi, u);
   const e = y - fy;
@@ -349,8 +405,25 @@ function boulderPx(x: number, y: number, bi: number, fy: number, by: number, ci:
   if (y > by - 2) f -= 1.8 + (y - by + 2) * 0.4;
   const l = BO[ci - 1], rr = BO[ci + 1];
   if (((l && l.i !== bi) || (rr && rr.i !== bi)) && e < 9) f -= 3.2 - e * 0.25;
-  const blue = clamp((zoneAt(x) - 1.4) / 1.4);
-  return blue > 0 ? mix(pick(ROCK, f), pick(ROCK_BLUE, f), blue) : pick(ROCK, f);
+  const z = zoneAt(x), blue = clamp((z - 1.4) / 1.4);
+  const rock = blue > 0 ? mix(pick(ROCK, f), pick(ROCK_BLUE, f), blue) : pick(ROCK, f);
+  // the faces are furred: patches of turf algae (short strands, each lit at its tip, dark at its root)
+  // where the light reaches, pink coralline crust in the shallows, bare rock between and in the deep
+  const d = depthAt(y), light = clamp(1.3 - d / 18);
+  if (light > 0 && y < by - 1 && e > 2) {
+    const pn = noise2(x * 0.07 + bi * 5, y * 0.09, 231);
+    if (pn > 0.66 - light * 0.14) {
+      const red = noise2(x * 0.03, y * 0.03, 233) > 0.62;
+      const tf = red ? TURF_RED : TURF;
+      // (strands in pairs of columns, four rows long, staggered: a fur, not a speckle)
+      const cx2 = x >> 1, off = hash2(cx2, 0, 237) * 4;
+      const r = Math.floor(y + off) % 4;
+      const t = (r === 0 ? 3.6 : r === 1 ? 2.8 : r === 2 ? 2 : 1.3) + clamp(f - 4, -1.5, 1.5) * 0.5 + (red ? -0.4 : 0) + (x & 1 ? -0.3 : 0);
+      return pn > 0.7 - light * 0.14 ? pick(tf, t) : mix(pick(tf, t), rock, 0.45);
+    }
+    if (z < 1.2 && e < 12 && pn < 0.12 + light * 0.04) return pick(CORAL, clamp(f - 2.2, 1, 5.5) + (bayer(x, y) - 0.5) * 0.6);
+  }
+  return rock;
 }
 
 /** coralline crust, turf algae standing off the crown, sponges and pebbles along the floor line */
@@ -434,6 +507,86 @@ function detailWalls(b: PixelBuffer, x0: number, y0: number, w: number) {
   }
 }
 
+// ------------------------------------------------------------------ life baked into the floor
+const SPR = new Map<string, Sprite>();
+const sprite = (k: string, gen: () => Sprite) => { let s = SPR.get(k); if (!s) SPR.set(k, (s = gen())); return s; };
+
+/**
+ * The encrusting life, baked in (it costs nothing per frame): on the boulders' faces, jewel-anemone
+ * carpets in their clone colours, sponge skins with oscula, zoanthid mats in the deep; on the drop-off's
+ * walls the same thicker, with cup corals and lace coral under the ledges; on the plane the deep sponge
+ * gardens and the whale falls, nearer ones bigger.
+ */
+function life(b: PixelBuffer, x0: number, y0: number, w: number, F: number[], BO: (ReturnType<typeof boulderAt>)[], col: (x: number) => number) {
+  void F; void BO; void col;
+  const fadeAt = (x: number, y: number, k = 1) => { const d = depthAt(y), wt = toC(waterRGB(zoneAt(x), d)), fk = fogK(d) * k; return (c: C) => mix(c, wt, fk); };
+  const own = (x: number, y: number) => { const c = b.get(x - x0, y - y0); return c >>> 24 === 255; };
+  // boulders
+  M.boulders.forEach(([cx, hw, hm], bi) => {
+    if (cx + hw < x0 - 4 || cx - hw > x0 + w + 4 || hm < 1) return;
+    const z = zoneAt(cx), by = baseY(cx);
+    const n = Math.round(hw / (z < 0.8 ? 18 : 11));
+    for (let i = 0; i < n; i++) {
+      const px = Math.round(cx - hw * 0.8 + hash2(bi, i, 201) * hw * 1.6);
+      const top = floorAt(px), fy = top + 4 + hash2(bi, i, 203) * Math.max(1, by - top - 10);
+      if (fy > by - 3) continue;
+      const pw = 10 + Math.round(hash2(bi, i, 205) * 14), ph = 6 + Math.round(hash2(bi, i, 207) * 7);
+      const ok = (x: number, y: number) => x >= x0 && x < x0 + w && y > floorAt(x) + 1.5 && y < baseY(x) - 1 && own(x, y);
+      const bb = { set: (x: number, y: number, c: C) => b.set(x - x0, y - y0, c), get: (x: number, y: number) => b.get(x - x0, y - y0) } as unknown as PixelBuffer;
+      const fade = fadeAt(px, fy);
+      const k = hash2(bi, i, 209);
+      if (z > 0.6 && k < 0.42) jewelCarpet(bb, px - pw / 2, fy, pw, ph, bi * 13 + i, ok, fade);
+      else if (k < 0.72) crustPatch(bb, px - pw / 2, fy, pw, ph, bi * 7 + i, ok, fade, bi + i);
+      else if (z > 1.6) zoanthidMat(bb, px - pw / 2, fy + 2, pw, ph, bi * 5 + i, ok, fade);
+    }
+  });
+  // the walls: thick with life, the overhang's undersides with cups and lace
+  for (const f of wallFaces()) {
+    for (let y = f.yTop + 6; y < f.yBot - 4; y += 7) {
+      const fx = f.fx[y - f.yTop];
+      if (fx < x0 - 40 || fx - 60 > x0 + w) continue;
+      const hh = hash2(fx, y, 211);
+      const pw = 10 + Math.round(hash2(fx, y, 213) * 16), ph = 5 + Math.round(hash2(fx, y, 215) * 5);
+      const px = fx - pw - Math.round(hash2(fx, y, 217) * 30);
+      const ok = (x: number, y2: number) => x >= x0 && x < x0 + w && y2 > floorAt(x) + 1 && faceDist(x, y2) < 46 && own(x, y2);
+      const bb = { set: (x: number, y2: number, c: C) => b.set(x - x0, y2 - y0, c), get: (x: number, y2: number) => b.get(x - x0, y2 - y0) } as unknown as PixelBuffer;
+      const fade = fadeAt(px, y, 0.8);
+      if (hh < 0.4) jewelCarpet(bb, px, y, pw, ph, Math.round(fx * 3 + y), ok, fade);
+      else if (hh < 0.62) zoanthidMat(bb, px, y, pw, ph, Math.round(fx + y), ok, fade);
+      else if (hh < 0.82) crustPatch(bb, px, y, pw, ph, Math.round(fx * 7 + y), ok, fade);
+      else {
+        // a ledge's underside: cup corals hanging (painted upside down), or a lace mound on the step
+        const d = depthAt(y), water = toC(waterRGB(zoneAt(fx), d));
+        if (hash2(fx, y, 219) < 0.5) { const s = sprite(`cup${Math.round(y) % 4}`, () => cupCorals(Math.round(y) % 4 + 1, 3)); stamp(b, s, fx - 6 - x0, y - y0, { water, hz: fogK(d), onGround: true }); }
+        else { const s = sprite(`lace${Math.round(y) % 3}`, () => bryozoan(Math.round(y) % 3 + 1, 14, 7)); stamp(b, s, fx - 10 - x0, y - y0, { water, hz: fogK(d) }); }
+      }
+    }
+  }
+  // the plane: sponge gardens and whale falls (each nearer row a little bigger)
+  for (const [ga, gb] of M.spongeGardens ?? []) {
+    if (gb < x0 - 30 || ga > x0 + w + 30) continue;
+    for (let gx = ga; gx < gb; gx += 9) {
+      for (let k = 0; k < 3; k++) {
+        const hs = hash2(gx, k, 221);
+        if (hs > 0.62) continue;
+        const x = Math.round(gx + hash2(gx, k, 223) * 9), e = Math.round(4 + Math.pow(hash2(gx, k, 225), 0.9) * 46);
+        if (x < x0 - 30 || x > x0 + w + 30) continue;
+        const kind = Math.floor(hash2(gx, k, 227) * 4), size = Math.round(7 + e * 0.22 + hash2(gx, k, 229) * 6);
+        const s = sprite(`ds${kind}:${size}:${gx % 3}`, () => deepSponge(gx % 3 + kind * 3 + 1, size, kind));
+        const fy = baseY(x) + e, d = depthAt(fy), water = toC(waterRGB(zoneAt(x), d));
+        stamp(b, s, x - x0, fy - y0, { water, hz: fogK(d) * (1 - e / 80), flip: hs < 0.3 });
+      }
+    }
+  }
+  for (const [wx, len, face] of M.whaleFalls ?? []) {
+    if (wx + len < x0 - 10 || wx - len > x0 + w + 10) continue;
+    const s = sprite(`wf${len}`, () => whaleFall(7, len));
+    const fy = baseY(wx) + 14, d = depthAt(fy), water = toC(waterRGB(zoneAt(wx), d));
+    stamp(b, s, wx - x0, fy - y0, { water, hz: fogK(d) * 0.8, flip: face < 0 });
+  }
+  void turfTuft;
+}
+
 /** a dark irregular opening into the rock: rings of darkness to a black heart, a lit lip over it */
 function cave(b: PixelBuffer, x0: number, y0: number, cx: number, cy: number, cw: number, ch: number, seed: number) {
   const rx = cw / 2, ry = ch / 2;
@@ -460,8 +613,8 @@ function crayHole(b: PixelBuffer, x0: number, y0: number, hx: number) {
 }
 
 /** the groper's cave: a big dark mouth at the outcrop's foot, a rubble sill, life crowding the rim */
-function groperCave(b: PixelBuffer, x0: number, y0: number) {
-  const { x, w, h } = GROPER_CAVE;
+function groperCave(b: PixelBuffer, x0: number, y0: number, gc: { x: number; w: number; h: number }) {
+  const { x, w, h } = gc;
   const by = baseY(x);
   cave(b, x0, y0, x, by - h * 0.42, w, h, 5);
   // the sill: rubble at the mouth
@@ -479,7 +632,8 @@ function groperCave(b: PixelBuffer, x0: number, y0: number) {
 // ------------------------------------------------------------------ the water behind everything
 /** a vertical strip of the water's colour for zone z, from the surface down `h` rows (one row = `mPerRow`
  *  metres): quantised bands with a dithered seam between each, tiling across in 4 px */
-export function waterStrip(z: number, h: number, mPerRow: number): PixelBuffer {
+export function waterStrip(map: SeaMap, z: number, h: number, mPerRow: number): PixelBuffer {
+  M = map;
   const W = 16;
   const b = new PixelBuffer(W, h);
   const BANDS = 22;

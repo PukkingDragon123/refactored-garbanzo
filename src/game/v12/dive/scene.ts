@@ -38,7 +38,7 @@ import { DIVE_CTX, KELP_LOC, KELP_ZONES, clearDive } from './ctx';
 import { installDiveLife } from './species';
 import { bankCatches, startAir, stopAir } from './air';
 import {
-  ANCHOR_X, BOAT_LEN, BOAT_X, BOULDERS, BOT, GROVES, LADDER, PPM, SURF, W, ZOOM, baseY, depthAt, floorAt, giantAt, groveAt, kelpAt, layerSurface, spots, waterRGB, zoneAt,
+  ANCHOR_X, BOAT_LEN, BOAT_X, BOULDERS, BOT, DIVE_MAP, GROVES, LADDER, PPM, SURF, W, WALLS, ZOOM, baseY, depthAt, floorAt, giantAt, groveAt, kelpAt, layerSurface, spots, waterRGB, zoneAt,
 } from './layout';
 import type { RGB } from './layout';
 import { giantKelp, bullKelp, stalkedKelp, seagrass } from '../../../art/v12/dive/kelp';
@@ -46,6 +46,7 @@ import { paintFloor, waterStrip, toC } from '../../../art/v12/dive/seabed';
 import { paintBand } from '../../../art/v12/dive/backdrop';
 import * as PR from '../../../art/v12/dive/props';
 import type { SchoolKind } from '../../../art/v12/dive/props';
+import * as SEA from '../../../art/v12/sea';
 
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const mul3 = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
@@ -58,7 +59,7 @@ const RIM = hex('#fbffff'), RIM_W = hex('#ffe9b8'), RIM_C = hex('#9fe0f4');
 const cache = new Map<string, { f: Frame; s: Sprite }>();
 let cacheOwner: unknown = null;
 function spr(key: string, gen: () => Sprite): { f: Frame; s: Sprite } {
-  if (cacheOwner !== local) { cache.clear(); cacheOwner = local; }
+  if (cacheOwner !== local) { cache.clear(); frameSets.clear(); cacheOwner = local; }
   let c = cache.get(key);
   if (!c) {
     const s = gen();
@@ -67,6 +68,21 @@ function spr(key: string, gen: () => Sprite): { f: Frame; s: Sprite } {
   }
   return c;
 }
+
+/** a set of frames (an animal's), registered once */
+const frameSets = new Map<string, Frame[]>();
+function frs(key: string, gen: () => Sprite[]): Frame[] {
+  if (cacheOwner !== local) { cache.clear(); frameSets.clear(); cacheOwner = local; }
+  let f = frameSets.get(key);
+  if (!f) { const a = gen(); f = a.map((sp, i) => spr(key + '#' + i, () => sp).f); frameSets.set(key, f); }
+  return f;
+}
+
+/**
+ * Where a holdfast `hw` px either side of x sits: on the lowest floor under it, so on a slope or a
+ * boulder's shoulder no side of it hangs in the water (the high side tucks into the rock)
+ */
+const root = (x: number, hw: number) => { let m = floorAt(x); for (let d = -hw; d <= hw; d += 2) m = Math.max(m, floorAt(clamp(x + d, 0, W))); return m; };
 
 // ------------------------------------------------------------------ the schools
 interface Fish { x: number; y: number; vx: number; vy: number; ox: number; oy: number; ph: number; flash: number; dir: 1 | -1 }
@@ -205,6 +221,7 @@ export class KelpDiveScene extends FieldScene {
     this.buildFloor(main);
     this.buildKelp(main);
     this.buildDecor(main);
+    this.buildSeaLife(main);
     this.buildLight(main);
     this.buildBoat(main);
     this.buildSchools(main);
@@ -224,7 +241,7 @@ export class KelpDiveScene extends FieldScene {
     const r = game.r;
     const rows = Math.ceil((BOT - SURF + 120) * ZOOM);
     const mPerRow = 1 / (ZOOM * PPM);
-    this.strips = [0, 1, 2, 3].map(z => bigFrame(r, wideStrip(waterStrip(z, rows, mPerRow))));
+    this.strips = [0, 1, 2, 3].map(z => bigFrame(r, wideStrip(waterStrip(DIVE_MAP, z, rows, mPerRow))));
     const lay = this.st.addScreenLayer('water', 0.5);
     lay.add(new Custom(0, (rr, s) => {
       const z = zoneAt(s.cam.x);
@@ -255,7 +272,7 @@ export class KelpDiveScene extends FieldScene {
       const span = layerSpan(st, B.p, 80);
       for (let x = 0; x < span.w; x += 1600) {
         const w = Math.min(1600, span.w - x);
-        const band = paintBand({ p: B.p, py: B.py, x0: span.x0 + x, w, haze: B.haze, seed: B.seed, kelp: B.kelp, lift: B.lift });
+        const band = paintBand({ map: DIVE_MAP, p: B.p, py: B.py, x0: span.x0 + x, w, haze: B.haze, seed: B.seed, kelp: B.kelp, lift: B.lift });
         const f = bigFrame(r, band.buf);
         lay.add(new Prop({ ...f, ax: 0, ay: 0 }, band.x0, band.y0));
       }
@@ -272,7 +289,7 @@ export class KelpDiveScene extends FieldScene {
     const span = layerSpan(st, p, 80);
     for (let x = 0; x < span.w; x += 1600) {
       const w = Math.min(1600, span.w - x);
-      const band = paintBand({ p, py, x0: span.x0 + x, w, haze: 0.2, seed: 37, lift: 2 });
+      const band = paintBand({ map: DIVE_MAP, p, py, x0: span.x0 + x, w, haze: 0.2, seed: 37, lift: 2 });
       mid.add(new Prop({ ...bigFrame(r, band.buf), ax: 0, ay: 0 }, band.x0, band.y0, -5));
     }
     const ly = (wy: number) => 180 + (wy - 180) * py;
@@ -310,10 +327,13 @@ export class KelpDiveScene extends FieldScene {
       // deep enough below the floor line to fill the view wherever the camera can look from
       let deep = 0;
       for (let x = x0 - 300; x < x0 + w + 300; x += 20) deep = Math.max(deep, floorAt(clamp(x, 0, W)));
-      const ch = paintFloor(x0, w, Math.min(BOT + 40, deep + 180));
+      const ch = paintFloor(DIVE_MAP, x0, w, Math.min(BOT + 40, deep + 180));
       const f = bigFrame(r, ch.buf);
       main.add(new Custom(-10, rr => { if (x0 + w >= rr.visibleX0(4) && x0 <= rr.visibleX1(4)) rr.draw(f, x0, ch.y0); }));
     }
+    // the caustic net in pixels, swimming over the floor line and down the plane
+    const cf = SEA.causticFrames(8).map((b, i) => local.add('dive:caustic' + i, b, 0, 0));
+    main.add(new SEA.Caustics(-9.5, DIVE_MAP, cf, { strength: 0.8, fadeDepth: 26 }));
     // caustics: two nets drifting across each other, strong in the shallows, gone by the deep floor
     main.add(new Custom(-9, (rr, s) => {
       const t = s.time;
@@ -336,11 +356,6 @@ export class KelpDiveScene extends FieldScene {
   /** the kelp: giant kelp in the shallows' groves, bull kelp on the pinnacle, stalked kelp on the reef, seagrass on the sand */
   private buildKelp(main: Layer) {
     const rng = new Rng(4242);
-    /**
-     * Where a holdfast `hw` px either side of x sits: on the lowest floor under it, so on a slope or a
-     * boulder's shoulder no side of it hangs in the water (the high side tucks into the rock)
-     */
-    const root = (x: number, hw: number) => { let m = floorAt(x); for (let d = -hw; d <= hw; d += 2) m = Math.max(m, floorAt(clamp(x + d, 0, W))); return m; };
     // giant kelp: through the groves of the shallows (and a few on the reef's edge)
     for (const [a, b, dens] of GROVES) {
       if (!giantAt(a)) continue;
@@ -473,7 +488,7 @@ export class KelpDiveScene extends FieldScene {
         const k = rng.next();
         if (k < 0.45 && d > 14) {
           const v = rng.int(0, 5), fh = rng.int(16, 30);
-          const s = spr(`fan:${v}:${fh}`, () => PR.seaFan(v, fh));
+          const s = spr(`gfan:${v}:${fh}`, () => SEA.gorgonian(v, fh, v % 2));
           main.add(new Strand(s.f, x, fy + 2, -3.2 + rng.next() * 0.1, 1.4, rng.chance(0.5) ? 1 : -1, 0xffffffff, 0.5, false));
         } else if (k < 0.75) {
           const v = rng.int(0, 5), vh = rng.int(12, 22);
@@ -491,7 +506,7 @@ export class KelpDiveScene extends FieldScene {
       for (let y = yTop + 10; y < yBot - 6; y += rng.range(14, 24)) {
         const x = faceAt(y) - 1;
         const v = rng.int(0, 5), fh = rng.int(12, 22);
-        if (rng.chance(0.7)) bush(`wfan:${v}:${fh}`, () => PR.seaFan(v + 10, fh, -0.55 + rng.range(-0.2, 0.2)), x, y, -3.1);
+        if (rng.chance(0.7)) bush(`wfan:${v}:${fh}`, () => SEA.gorgonian(v + 10, fh, v % 2, -0.55 + rng.range(-0.2, 0.2)), x, y, -3.1);
         else bush(`wvase:${v}`, () => PR.vaseSponge(v + 3, 10), x + 2, y, -3.1);
       }
     }
@@ -499,6 +514,155 @@ export class KelpDiveScene extends FieldScene {
     const an = spr('anchor', () => PR.anchor());
     this.anchorF = an.f;
     main.add(new Prop(an.f, ANCHOR_X, floorAt(ANCHOR_X) + 2, -2));
+  }
+
+  /**
+   * The sea kit's life, by zone (src/art/v12/sea). On the floor line (behind the swimmers): in the
+   * shallows flapjack, Neptune's necklace, sea lettuce, grape weed and coralline turf on the rock, olive
+   * anemones, fan worms and hermit crabs on the sand; on the reef sea tulips, sponges, red feather weed,
+   * red and white-striped anemones, cup corals, nudibranchs on the boulders; at the drop-off gorgonians
+   * in two colours, lace coral, fan worms on the ledges and black coral below 20 m; out in the blue only
+   * a little: black coral on the outcrop, brittle stars and sea cucumbers on the silt. Down the plane in
+   * front of the floor line the same life, sparser, the nearer rows over the swimmers. Every piece is
+   * rooted with root(); the animals are cheap drawables grouped in Patches culled by x.
+   */
+  private buildSeaLife(main: Layer) {
+    const rng = new Rng(9091);
+    const back = main.add(new SEA.Patch(-3.05)), backAnim = main.add(new SEA.Patch(-3.0));
+    const planeFar = main.add(new SEA.Patch(-3.9)), planeNear = main.add(new SEA.Patch(57.6));
+    const WHITE = 0xffffffff;
+    /** sizes in steps of 3 px (fewer distinct sprites to bake) */
+    const q3 = (v: number) => Math.max(3, Math.round(v / 3) * 3);
+    /** a swaying seaweed rooted at x (its holdfast's half-width hw), on a patch */
+    const weed = (P: SEA.Patch, key: string, gen: () => Sprite, x: number, y: number, amp: number, flip = rng.chance(0.5)) => {
+      const s = spr(key, gen);
+      P.add(new Strand(s.f, x, y + 1, 0, amp, flip ? -1 : 1, WHITE, 0.45, 'kelp'));
+    };
+    const still = (P: SEA.Patch, key: string, gen: () => Sprite, x: number, y: number, flip = rng.chance(0.5)) => {
+      const s = spr(key, gen);
+      const pr = new Prop(s.f, x, y, 0, { flip });
+      P.add({ x, draw: (r, st) => pr.draw(r, st) });
+    };
+    const stand = (x: number) => Math.abs(floorAt(x + 3) - floorAt(x - 3)) < 4;
+    const onRock = (x: number) => floorAt(x) < baseY(x) - 2 || DIVE_MAP.sediment!(x, floorAt(x)) === 2;
+    const ground = (x: number) => floorAt(clamp(x, 0, W));
+    // ---- the floor line
+    for (let x = 12; x < W - 12; x += rng.range(5, 11)) {
+      const z = zoneAt(x), fy = floorAt(x), d = depthAt(fy), rock = onRock(x), k = rng.next();
+      if (!stand(x)) continue;
+      // (under the Kitten the seagrass meadow is the sand's own; the kelp groves stay clear underfoot)
+      if (x < 430 && !rock) { if (k < 0.08) this.addCrawler(backAnim, 'hermit', x, ground, rng); continue; }
+      if (z < 0.85) {
+        if (rock) {
+          if (k < 0.3) { const h = q3(rng.int(22, 40)); weed(back, `fj:${rng.int(0, 5)}:${h}`, () => SEA.flapjack(rng.int(1, 99), h), x, root(x, 3), h * 0.16); }
+          else if (k < 0.45 && d < 9.5) { const h = q3(rng.int(16, 26)); weed(back, `nk:${rng.int(0, 4)}:${h}`, () => SEA.necklace(rng.int(1, 99), h), x, root(x, 2), h * 0.12); }
+          else if (k < 0.57) { const h = q3(rng.int(12, 20)); weed(back, `ul:${rng.int(0, 4)}:${h}`, () => SEA.seaLettuce(rng.int(1, 99), h), x, root(x, 2), h * 0.14); }
+          else if (k < 0.67) { const w = q3(rng.int(12, 22)); still(back, `ca:${rng.int(0, 3)}:${w}`, () => SEA.caulerpa(rng.int(1, 99), w, rng.int(8, 13)), x, root(x, w / 2) + 1); }
+          else if (k < 0.8) { still(back, `ct:${rng.int(0, 5)}`, () => SEA.corallineTurf(rng.int(1, 99), rng.int(5, 9), rng.int(6, 10)), x, root(x, 3) + 1); }
+          else if (k < 0.88) backAnim.add(SEA.anemoneLive(frs(`an2:${rng.int(0, 2)}`, () => SEA.anemone(rng.int(1, 99), 2, 0.9)), x, root(x, 3) + 1, rng.chance(0.5) ? 1 : -1));
+          else if (k < 0.95) backAnim.add(new SEA.Loop(frs(`kn:${rng.int(0, 3)}`, () => SEA.kinaFrames(rng.int(1, 99))), x, root(x, 4) + 1, 4 + rng.range(0, 2)));
+        } else {
+          if (k < 0.07) backAnim.add(SEA.tubeWormLive(frs(`tw:${rng.int(0, 2)}`, () => SEA.tubeWorm(rng.int(1, 99), rng.int(7, 11), rng.int(0, 2))), x, root(x, 2) + 1));
+          else if (k < 0.1) this.addCrawler(backAnim, 'hermit', x, ground, rng);
+          else if (k < 0.13) this.addCrawler(backAnim, 'cuke', x, ground, rng);
+          else if (k < 0.2) { const h = q3(rng.int(12, 18)); weed(back, `ul:${rng.int(0, 4)}:${h}`, () => SEA.seaLettuce(rng.int(1, 99), h), x, root(x, 2), h * 0.14); }
+        }
+      } else if (z < 1.75) {
+        // the boulder reef
+        if (rock) {
+          if (k < 0.13) { const n = rng.int(1, 3); for (let i = 0; i < n; i++) { const tx = x + i * rng.range(2, 4), h = rng.int(18, 30); weed(back, `tu:${rng.int(0, 5)}:${h}`, () => SEA.seaTulip(rng.int(1, 99), h), tx, root(tx, 2), h * 0.1); } }
+          else if (k < 0.26) { const w = q3(rng.int(10, 18)); still(back, `sc:${rng.int(0, 5)}:${w}`, () => SEA.spongeCrust(rng.int(1, 99), w, rng.int(4, 7)), x, root(x, w / 2) + 1); }
+          else if (k < 0.37) { const h = q3(rng.int(14, 24)); weed(back, `pl:${rng.int(0, 5)}:${h}`, () => SEA.featherAlgae(rng.int(1, 99), h), x, root(x, 2), h * 0.14); }
+          else if (k < 0.47) backAnim.add(SEA.anemoneLive(frs(`an${rng.chance(0.6) ? 0 : 1}:${rng.int(0, 2)}`, () => SEA.anemone(rng.int(1, 99), rng.chance(0.6) ? 0 : 1, rng.range(0.9, 1.2))), x, root(x, 3) + 1, rng.chance(0.5) ? 1 : -1));
+          else if (k < 0.55) { const w = q3(rng.int(12, 20)); still(back, `ca:${rng.int(0, 3)}:${w}`, () => SEA.caulerpa(rng.int(1, 99), w, rng.int(8, 13)), x, root(x, w / 2) + 1); }
+          else if (k < 0.62) still(back, `cc:${rng.int(0, 3)}`, () => SEA.cupCorals(rng.int(1, 99), rng.int(2, 4)), x, root(x, 4) + 1);
+          else if (k < 0.7) still(back, `ds3:${rng.int(0, 3)}`, () => SEA.deepSponge(rng.int(1, 99), rng.int(9, 14), 3), x, root(x, 3) + 1);
+          else if (k < 0.76) this.addCrawler(backAnim, 'nudi', x, ground, rng);
+          else if (k < 0.84) still(back, `ct:${rng.int(0, 5)}`, () => SEA.corallineTurf(rng.int(1, 99), rng.int(5, 9), rng.int(6, 10)), x, root(x, 3) + 1);
+          else if (k < 0.9) backAnim.add(new SEA.Loop(frs(`kn:${rng.int(0, 3)}`, () => SEA.kinaFrames(rng.int(1, 99))), x, root(x, 4) + 1, 4 + rng.range(0, 2)));
+        } else {
+          if (k < 0.12) this.addCrawler(backAnim, 'brittle', x, ground, rng);
+          else if (k < 0.2) backAnim.add(SEA.tubeWormLive(frs(`tw:${rng.int(0, 2)}`, () => SEA.tubeWorm(rng.int(1, 99), rng.int(8, 12), rng.int(0, 2))), x, root(x, 2) + 1));
+          else if (k < 0.26) this.addCrawler(backAnim, 'cuke', x, ground, rng);
+          else if (k < 0.34) { const h = q3(rng.int(12, 20)); weed(back, `pl:${rng.int(0, 5)}:${h}`, () => SEA.featherAlgae(rng.int(1, 99), h), x, root(x, 2), h * 0.14); }
+        }
+      } else if (z < 2.6) {
+        // the drop-off's lip, ledge and talus
+        if (k < 0.2 && d > 14) { const h = q3(rng.int(14, 26)), v = rng.int(0, 5); weed(back, `gf:${v}:${h}`, () => SEA.gorgonian(v + 20, h, v % 2), x, root(x, 2) + 1, 1.2); }
+        else if (k < 0.32 && d > 19) { const h = q3(rng.int(20, 32)), v = rng.int(0, 3); weed(back, `bc:${v}:${h}`, () => SEA.blackCoral(v + 1, h), x, root(x, 2) + 1, 1); }
+        else if (k < 0.42) backAnim.add(SEA.tubeWormLive(frs(`tw:${rng.int(0, 2)}`, () => SEA.tubeWorm(rng.int(1, 99), rng.int(8, 12), rng.int(0, 2))), x, root(x, 2) + 1));
+        else if (k < 0.5) { const w = q3(rng.int(12, 20)); still(back, `bz:${rng.int(0, 3)}:${w}`, () => SEA.bryozoan(rng.int(1, 99), w, rng.int(6, 10)), x, root(x, w / 2) + 1); }
+        else if (k < 0.58) backAnim.add(SEA.anemoneLive(frs(`an1:${rng.int(0, 2)}`, () => SEA.anemone(rng.int(1, 99), 1, 1)), x, root(x, 3) + 1));
+        else if (k < 0.64) still(back, `cc:${rng.int(0, 3)}`, () => SEA.cupCorals(rng.int(1, 99), rng.int(2, 4)), x, root(x, 4) + 1);
+        else if (k < 0.7 && d < 16) { const h = q3(rng.int(18, 28)); weed(back, `tu:${rng.int(0, 5)}:${h}`, () => SEA.seaTulip(rng.int(1, 99), h), x, root(x, 2), h * 0.1); }
+        else if (k < 0.76) this.addCrawler(backAnim, 'brittle', x, ground, rng);
+      } else {
+        // the blue: sparse; black coral on the outcrop, things crawling over the silt
+        if (rock && k < 0.12) { const h = q3(rng.int(22, 36)), v = rng.int(0, 3); weed(back, `bc:${v}:${h}`, () => SEA.blackCoral(v + 5, h), x, root(x, 2) + 1, 1); }
+        else if (rock && k < 0.2) { const h = q3(rng.int(16, 24)), v = rng.int(0, 5); weed(back, `gf:${v}:${h}`, () => SEA.gorgonian(v + 30, h, 2), x, root(x, 2) + 1, 1); }
+        else if (rock && k < 0.26) backAnim.add(SEA.anemoneLive(frs(`an1:${rng.int(0, 2)}`, () => SEA.anemone(rng.int(1, 99), 1, 1)), x, root(x, 3) + 1));
+        else if (!rock && k < 0.06) this.addCrawler(backAnim, 'cuke', x, ground, rng);
+        else if (!rock && k < 0.12) this.addCrawler(backAnim, 'brittle', x, ground, rng);
+      }
+    }
+    // ---- the drop-off's walls: gorgonians and black coral reaching out from the face
+    for (const [a, b] of WALLS) {
+      const faceAt = (y: number) => { let x = a - 12; while (x < b + 12 && floorAt(x) < y) x++; return x; };
+      for (let y = floorAt(a - 6) + 8; y < floorAt(b + 6) - 6; y += rng.range(9, 16)) {
+        const x = faceAt(y) - 1, d = depthAt(y), v = rng.int(0, 5), h = rng.int(12, 22);
+        if (d > 19 && rng.chance(0.4)) still(back, `wbc:${v}:${h}`, () => SEA.blackCoral(v + 11, h, { dir: -0.35 + rng.range(-0.25, 0.1) }), x, y);
+        else if (rng.chance(0.55)) still(back, `wgf:${v}:${h}`, () => SEA.gorgonian(v + 40, h, v % 2, -0.5 + rng.range(-0.25, 0.15)), x, y);
+        else backAnim.add(SEA.tubeWormLive(frs(`tw:${v % 3}`, () => SEA.tubeWorm(v + 1, 9, v % 3)), x - 2, y + 1));
+      }
+    }
+    // ---- down the plane, in front of the floor line: the same life, sparser, the near rows bigger and
+    //      drawn over the swimmers
+    for (let x = 20; x < W - 20; x += rng.range(10, 22)) {
+      const fy = floorAt(x), by = baseY(x), pTop = fy < by - 2 ? by + 2 : fy, z = zoneAt(x);
+      const e = Math.round(Math.pow(rng.next(), 0.75) * 52) + 4, y = pTop + e, near = e > 18;
+      const P = near ? planeNear : planeFar, A = near ? planeNear : planeFar;
+      const big = 1 + e / 60, k = rng.next();
+      const pg = (x2: number) => (floorAt(x2) < baseY(x2) - 2 ? baseY(x2) + 2 : floorAt(x2)) + e;
+      if (x < 420 && k < 0.6) continue;
+      if (z < 0.85) {
+        if (k < 0.16) { const h = q3(rng.int(14, 22) * big); weed(P, `pfj:${rng.int(0, 4)}:${h}`, () => SEA.flapjack(rng.int(1, 99), h), x, y, h * 0.14); }
+        else if (k < 0.3) { const h = q3(rng.int(10, 16) * big); weed(P, `pul:${rng.int(0, 4)}:${h}`, () => SEA.seaLettuce(rng.int(1, 99), h), x, y, h * 0.14); }
+        else if (k < 0.4) { const w = q3(rng.int(10, 16) * big); still(P, `pca:${rng.int(0, 3)}:${w}`, () => SEA.caulerpa(rng.int(1, 99), w, Math.round(9 * big)), x, y + 1); }
+        else if (k < 0.48) A.add(new SEA.Loop(frs(`kn:${rng.int(0, 3)}`, () => SEA.kinaFrames(rng.int(1, 99))), x, y + 1, 4 + rng.range(0, 2)));
+        else if (k < 0.54) A.add(SEA.anemoneLive(frs(`an2:${rng.int(0, 2)}`, () => SEA.anemone(rng.int(1, 99), 2, 0.9)), x, y + 1));
+        else if (k < 0.58) this.addCrawler(A, 'hermit', x, pg, rng);
+      } else if (z < 1.75) {
+        if (k < 0.12) { const h = q3(rng.int(12, 20) * big); weed(P, `ppl:${rng.int(0, 4)}:${h}`, () => SEA.featherAlgae(rng.int(1, 99), h), x, y, h * 0.14); }
+        else if (k < 0.22) { const w = q3(rng.int(10, 15) * big); still(P, `psc:${rng.int(0, 4)}:${w}`, () => SEA.spongeCrust(rng.int(1, 99), w, Math.round(5 * big)), x, y + 1); }
+        else if (k < 0.3) A.add(SEA.anemoneLive(frs(`an0:${rng.int(0, 2)}`, () => SEA.anemone(rng.int(1, 99), 0, 1.1)), x, y + 1));
+        else if (k < 0.37) this.addCrawler(A, 'brittle', x, pg, rng);
+        else if (k < 0.43) A.add(SEA.tubeWormLive(frs(`tw:${rng.int(0, 2)}`, () => SEA.tubeWorm(rng.int(1, 99), 10, rng.int(0, 2))), x, y + 1));
+        else if (k < 0.48) { const h = q3(rng.int(16, 22) * big); weed(P, `ptu:${rng.int(0, 3)}:${h}`, () => SEA.seaTulip(rng.int(1, 99), h), x, y, h * 0.1); }
+        else if (k < 0.52) this.addCrawler(A, 'nudi', x, pg, rng);
+      } else if (z < 2.6) {
+        if (k < 0.12) { const h = q3(rng.int(12, 20) * big), v = rng.int(0, 4); weed(P, `pgf:${v}:${h}`, () => SEA.gorgonian(v + 50, h, v % 2), x, y + 1, 1); }
+        else if (k < 0.2) this.addCrawler(A, 'brittle', x, pg, rng);
+        else if (k < 0.27) A.add(SEA.tubeWormLive(frs(`tw:${rng.int(0, 2)}`, () => SEA.tubeWorm(rng.int(1, 99), 10, rng.int(0, 2))), x, y + 1));
+        else if (k < 0.32) { const w = q3(rng.int(10, 16) * big); still(P, `pbz:${rng.int(0, 3)}:${w}`, () => SEA.bryozoan(rng.int(1, 99), w, Math.round(7 * big)), x, y + 1); }
+      } else {
+        if (k < 0.07) this.addCrawler(A, 'cuke', x, pg, rng);
+        else if (k < 0.13) this.addCrawler(A, 'brittle', x, pg, rng);
+      }
+    }
+  }
+
+  /** a crawler on a patch: it creeps a little way either side of x along `ground` */
+  private addCrawler(P: SEA.Patch, kind: 'hermit' | 'cuke' | 'nudi' | 'brittle', x: number, ground: (x: number) => number, rng: Rng) {
+    const v = rng.int(0, 2);
+    // (it keeps to ground about as high as where it starts: never up a boulder's face or over a lip)
+    const g0 = ground(x), span = rng.range(14, 40);
+    let xa = x, xb = x;
+    while (xa > x - span && Math.abs(ground(xa - 1) - g0) < 5) xa--;
+    while (xb < x + span && Math.abs(ground(xb + 1) - g0) < 5) xb++;
+    if (kind === 'hermit') P.add(new SEA.Crawler(frs(`hc:${v}`, () => SEA.hermitCrab(v + 1)), x, xa, xb, ground, { speed: 4, fps: 6, dy: 1, hides: true }));
+    else if (kind === 'cuke') P.add(new SEA.Crawler(frs(`cu:${v}`, () => SEA.seaCucumber(v + 1, rng.int(15, 20))), x, xa, xb, ground, { speed: 0.8, fps: 1.2, dy: 1 }));
+    else if (kind === 'nudi') P.add(new SEA.Crawler(frs(`nu:${v}`, () => SEA.nudibranch(v)), x, xa, xb, ground, { speed: 1.2, fps: 2, dy: 1 }));
+    else P.add(new SEA.Crawler(frs(`bs:${v}`, () => SEA.brittleStar(v + 1)), x, xa, xb, ground, { speed: 1.6, fps: 2.5, dy: 1 }));
   }
 
   /** shafts of sunlight through the gaps in the canopy, long faint rays out over the blue */
@@ -638,6 +802,20 @@ export class KelpDiveScene extends FieldScene {
         const k = fg.add(new Strand(s.f, lx, foot, rng.next(), 7, 1, tint, 0.5, false));
         k.stem = { row: s.f.ay - 7, hw: 3 }; k.pin = 10;
       }
+    }
+    // the reef's life right in front of the lens, rising from below the frame: flapjack over the
+    // shallows, sea tulips and red weed on the reef, gorgonians at the drop-off (dark, out of focus)
+    for (let lx = span.x0 + 400; lx < span.x0 + span.w; lx += rng.range(520, 900)) {
+      const wx = lx / p;
+      if (wx < 420 || wx > 3600) continue;
+      const z = zoneAt(wx), foot = underFrame(deepest(lx, 24));
+      const v = rng.int(0, 2), h = rng.int(48, 66);
+      const s = z < 0.85 ? spr(`ffj:${v}:${h}`, () => SEA.flapjack(500 + v, h, { lean: 0.4 }))
+        : z < 1.75 ? (rng.chance(0.5) ? spr(`ftu:${v}:${h}`, () => SEA.seaTulip(510 + v, h, { lean: 0.6 })) : spr(`fpl:${v}:${h}`, () => SEA.featherAlgae(520 + v, h - 10)))
+          : spr(`fgf:${v}:${h}`, () => SEA.gorgonian(530 + v, Math.round(h * 0.6), v % 2));
+      const k = fg.add(new Strand(s.f, lx, foot, 1 + rng.next(), z < 1.75 ? 5 : 1.5, rng.chance(0.5) ? 1 : -1, tint, 0.6, false));
+      // (no foot ever shows: the stalk runs on out of the bottom of the frame)
+      k.stem = { row: s.f.ay - 2, hw: 1 }; k.pin = 6;
     }
     // rocks right in front, rising from below the frame across the bottom of the floor, crusted and
     // tufted, with seagrass on them

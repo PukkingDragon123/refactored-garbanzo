@@ -13,6 +13,7 @@
 
 import { KELP_ZONES } from './ctx';
 import { clamp, fbm1, noise1 } from '../../../core/math';
+import type { SeaMap } from '../../../art/v12/sea/seamap';
 
 export const W = KELP_ZONES.W;
 /** world y of the water surface */
@@ -233,3 +234,31 @@ export function spots(): Record<string, { x: number; y: number }> {
 function craySpot(x: number) {
   return { x, y: Math.round(baseY(x) - 3) };
 }
+
+// ------------------------------------------------------------------ the map the painters read
+/** the floor's material on the plane (0 sand, 1 gravel and shell hash between the boulders, 2 bedrock);
+ *  the borders wander with depth so no material ends in a straight line */
+function sediment(x: number, y = 0): 0 | 1 | 2 {
+  const xx = x + (noise1(y * 0.045 + x * 0.004, 5) - 0.5) * 18;
+  if (xx > 1420 && xx < 2380) return 1;
+  // (the gravel at the second wall's foot spills back over the bedrock in tongues, not a straight edge)
+  if (xx > 2640 && xx < 3800) return xx + (noise1(y * 0.06 + x * 0.012, 9) - 0.5) * 110 > 3345 ? 1 : 2;
+  // reef rock platforms in the shallows, crusted pink
+  if (xx > 440 && xx < 1420) return noise1(xx * 0.012, 7) > 0.62 ? 2 : 0;
+  return 0;
+}
+
+/** the dive as a SeaMap (src/art/v12/sea/seamap.ts): the floor, the far bands and the sea kit paint from it */
+export const DIVE_MAP: SeaMap = {
+  W, surf: SURF, ppm: PPM,
+  floorAt, baseY, depthAt, zoneAt, waterRGB,
+  boulders: BOULDERS, boulderAt, boulderShape,
+  walls: WALLS, inWall,
+  groveAt, giantAt, layerSurface,
+  sediment,
+  caves: WALL_CAVES, crayHoles: CRAY_HOLES, bigCave: GROPER_CAVE,
+  // a minke whale's bones out on the deep floor past the groper's outcrop; sponge gardens either side
+  whaleFalls: [[4535, 150, 1]],
+  spongeGardens: [[3420, 3560], [3880, 4050], [4380, 4470], [4660, 4800]],
+  pinnaclesFrom: 3900, farGiantTo: 1500, farKelpTo: 3000,
+};

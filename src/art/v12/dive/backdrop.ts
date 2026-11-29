@@ -13,13 +13,15 @@ import { C, mix, shade } from '../../color';
 import { bayer, clamp, fbm1, hash2, noise1 } from '../../../core/math';
 import { REF_Y } from '../../../gfx/renderer';
 import type { Sprite } from '../../jungle-core';
-import { SURF, W, depthAt, floorAt, groveAt, layerSurface, waterRGB, zoneAt } from '../../../game/v12/dive/layout';
+import type { SeaMap } from '../sea/seamap';
 import { ROCK } from './seabed';
 import { toC } from './seabed';
 import { giantKelp, stalkedKelp } from './kelp';
 
 export interface Band { buf: PixelBuffer; x0: number; y0: number }
 export interface BandOpts {
+  /** the stage's sea map (the dive passes DIVE_MAP) */
+  map: SeaMap;
   /** horizontal and vertical parallax of the layer */
   p: number;
   py: number;
@@ -36,7 +38,7 @@ export interface BandOpts {
 }
 
 /** the world x a layer x is seen over (with the camera centred on it) */
-const worldX = (lx: number, p: number) => clamp(lx / p, -200, W + 200);
+const worldX = (lx: number, p: number, W: number) => clamp(lx / p, -200, W + 200);
 /** the layer y of a world y, seen level */
 const layerY = (wy: number, py: number) => REF_Y + (wy - REF_Y) * py;
 /** the world y a layer y stands in for (for its depth colour) */
@@ -47,21 +49,24 @@ const worldY = (ly: number, py: number) => REF_Y + (ly - REF_Y) / py;
 const FILL = 196;
 
 export function paintBand(o: BandOpts): Band {
+  const m = o.map, W = m.W;
+  const { depthAt, floorAt, waterRGB, zoneAt } = m;
+  const layerSurface = m.layerSurface ?? ((_p: number, py: number) => REF_Y + (m.surf - REF_Y) * py);
   const Wd = Math.ceil(o.w);
   const lift = o.lift ?? 0;
   const zc: number[] = [];
-  for (let i = 0; i < Wd; i++) zc.push(zoneAt(worldX(o.x0 + i, o.p)));
+  for (let i = 0; i < Wd; i++) zc.push(zoneAt(worldX(o.x0 + i, o.p, W)));
   const water = (lx: number, ly: number): C => toC(waterRGB(zc[clamp(Math.round(lx - o.x0), 0, Wd - 1)], depthAt(worldY(ly, o.py))));
   // the skyline: the stage's floor seen from here, plus the distant outcrops on it
   const sky: number[] = [];
   for (let i = 0; i < Wd; i++) {
-    const lx = o.x0 + i, wx = worldX(lx, o.p);
+    const lx = o.x0 + i, wx = worldX(lx, o.p, W);
     const fl = layerY(floorAt(wx), o.py) - lift;
     // outcrops: broad lumps and a crag here and there (they stand on the far floor)
     const lump = Math.max(0, fbm1(lx * 0.012, 3, o.seed) - 0.42) * 70 * o.py;
     const crag = Math.max(0, noise1(lx * 0.05, o.seed + 1) - 0.7) * 50 * o.py;
     // pinnacles out in the blue, rising tall and faint
-    const pin = wx > 3900 ? Math.max(0, noise1(lx * 0.018, o.seed + 2) - 0.72) * 520 * o.py : 0;
+    const pin = wx > (m.pinnaclesFrom ?? 1e9) ? Math.max(0, noise1(lx * 0.018, o.seed + 2) - 0.72) * 520 * o.py : 0;
     sky.push(fl - lump - crag - pin);
   }
   // the band's rows: from the surface line (kelp) or the highest skyline, to the fill under the lowest
@@ -88,26 +93,26 @@ export function paintBand(o: BandOpts): Band {
       b.set(i, y, mix(c, water(lx, ly), clamp(o.haze + e * 0.0015)));
     }
   }
-  if (o.kelp) bakeKelp(b, O, sky, water);
+  if (o.kelp) bakeKelp(b, O, sky, water, layerSurface(o.p, o.py) - 1);
   return { buf: b, x0: o.x0, y0 };
 }
 
 /** stands of kelp on the band: giant kelp up to the surface over the shallows, stalked kelp beyond */
-function bakeKelp(b: PixelBuffer, o: BandOpts & { y0: number }, sky: number[], water: (lx: number, ly: number) => C) {
+function bakeKelp(b: PixelBuffer, o: BandOpts & { y0: number }, sky: number[], water: (lx: number, ly: number) => C, surf: number) {
   const cache = new Map<string, Sprite>();
-  const surf = layerSurface(o.p, o.py) - 1;
+  const m = o.map, gT = m.farGiantTo ?? 0, kT = m.farKelpTo ?? 0, groveAt = m.groveAt ?? (() => 0);
   let lx = o.x0 + 6;
   let n = 0;
   while (lx < o.x0 + o.w - 6) {
-    const wx = worldX(lx, o.p);
+    const wx = worldX(lx, o.p, m.W);
     const i = Math.round(lx - o.x0);
     // the far kelp grows thicker than the stage's own groves: the forest goes on behind them
-    const dens = wx < 1500 ? 0.6 + 0.4 * groveAt(wx) + (fbm1(lx * 0.02, 3, o.seed + 5) - 0.4) : wx < 3000 ? fbm1(lx * 0.02, 3, o.seed + 6) - 0.25 : 0;
+    const dens = wx < gT ? 0.6 + 0.4 * groveAt(wx) + (fbm1(lx * 0.02, 3, o.seed + 5) - 0.4) : wx < kT ? fbm1(lx * 0.02, 3, o.seed + 6) - 0.25 : 0;
     const step = 9 + (1 - clamp(dens)) * 50 + hash2(lx, n, o.seed) * 10;
     if (dens > 0.2 && hash2(n, 3, o.seed) < 0.85) {
       const fy = sky[i];
       let s: Sprite;
-      if (wx < 1500) {
+      if (wx < gT) {
         const Hk = Math.max(20, Math.round((fy - surf) / 6) * 6);
         const v = Math.floor(hash2(n, 5, o.seed) * 4);
         const key = `g${Hk}:${v}`;
