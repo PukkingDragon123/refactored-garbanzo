@@ -336,13 +336,18 @@ export class KelpDiveScene extends FieldScene {
   /** the kelp: giant kelp in the shallows' groves, bull kelp on the pinnacle, stalked kelp on the reef, seagrass on the sand */
   private buildKelp(main: Layer) {
     const rng = new Rng(4242);
+    /**
+     * Where a holdfast `hw` px either side of x sits: on the lowest floor under it, so on a slope or a
+     * boulder's shoulder no side of it hangs in the water (the high side tucks into the rock)
+     */
+    const root = (x: number, hw: number) => { let m = floorAt(x); for (let d = -hw; d <= hw; d += 2) m = Math.max(m, floorAt(clamp(x + d, 0, W))); return m; };
     // giant kelp: through the groves of the shallows (and a few on the reef's edge)
     for (const [a, b, dens] of GROVES) {
       if (!giantAt(a)) continue;
       for (let x = a + rng.range(0, 14); x < b; x += rng.range(18, 34) / dens) {
-        const fy = floorAt(x);
         // (none on the bull-kelp pinnacle's crown)
-        if (fy < baseY(x) - 2.6 * PPM) continue;
+        if (floorAt(x) < baseY(x) - 2.6 * PPM) continue;
+        const fy = root(x, 7);
         const Hk = Math.ceil((fy + 3 - SURF) / 4) * 4;
         const v = rng.int(0, 2);
         const s = spr(`gk:${Hk}:${v}`, () => giantKelp(100 + v * 31 + Hk, Hk, { lean: 0.45 + rng.range(-0.2, 0.2) }));
@@ -352,8 +357,8 @@ export class KelpDiveScene extends FieldScene {
     }
     // bull kelp: rimurapa, on the pinnacle where it reaches up toward the surge
     for (let x = 620; x < 830; x += rng.range(16, 26)) {
-      const fy = floorAt(x);
-      if (fy > baseY(x) - 1.2 * PPM) continue;
+      if (floorAt(x) > baseY(x) - 1.2 * PPM) continue;
+      const fy = root(x, 6);
       const v = rng.int(0, 3), len = rng.int(56, 80);
       const s = spr(`bk:${v}:${len}`, () => bullKelp(70 + v * 3 + len, len, { lean: 0.55 + rng.range(-0.3, 0.3) }));
       main.add(new Strand(s.f, x, fy + 2, rng.chance(0.4) ? 57 : 21, 9, 1, 0xffffffff, 0.7));
@@ -362,7 +367,7 @@ export class KelpDiveScene extends FieldScene {
     for (const [a, b, dens] of GROVES) {
       if (giantAt(a)) continue;
       for (let x = a; x < b; x += rng.range(7, 15) / dens) {
-        const fy = floorAt(x);
+        const fy = root(x, 5);
         const v = rng.int(0, 4), h = rng.int(34, 54);
         const s = spr(`ek:${v}:${h}`, () => stalkedKelp(30 + v * 5 + h, h, { lean: 0.5 + rng.range(-0.4, 0.3) }));
         main.add(new Strand(s.f, x, fy + 2, rng.chance(0.35) ? 55 + rng.next() : 19 + rng.next(), 5, rng.chance(0.3) ? -1 : 1, 0xffffffff, 0.5));
@@ -373,7 +378,7 @@ export class KelpDiveScene extends FieldScene {
       if (cx < 1400 || cx > 3300 || h < 1.5) continue;
       for (let i = 0; i < 3; i++) {
         if (!rng.chance(0.6)) continue;
-        const x = cx + rng.range(-hw * 0.5, hw * 0.5), fy = floorAt(x);
+        const x = cx + rng.range(-hw * 0.5, hw * 0.5), fy = root(x, 5);
         const v = rng.int(0, 4), hh = rng.int(30, 46);
         const s = spr(`ek:${v}:${hh}`, () => stalkedKelp(30 + v * 5 + hh, hh, { lean: 0.5 }));
         main.add(new Strand(s.f, x, fy + 2, 19.5, 5, 1, 0xffffffff, 0.5));
@@ -387,7 +392,7 @@ export class KelpDiveScene extends FieldScene {
       if (floorAt(x) < baseY(x) - 3) continue;
       const v = rng.int(0, 7), h = rng.int(10, 34), n = rng.int(4, 13);
       const s = spr(`sg:${v}:${h}:${n}`, () => seagrass(10 + v * 7 + h, h, n, { lean: 0.15 + rng.range(-0.3, 0.4) }));
-      main.add(new Strand(s.f, x, floorAt(x) + 2, 12 + rng.next(), h * 0.16, rng.chance(0.5) ? 1 : -1, 0xffffffff, 0.3));
+      main.add(new Strand(s.f, x, root(x, 3) + 2, 12 + rng.next(), h * 0.16, rng.chance(0.5) ? 1 : -1, 0xffffffff, 0.3));
     }
     this.buildPlane(main, rng);
   }
@@ -623,12 +628,15 @@ export class KelpDiveScene extends FieldScene {
         const Hk = Math.ceil((foot - top) / 8) * 8;
         const v = rng.int(0, 1);
         const s = spr(`fk:${Hk}:${v}`, () => giantKelp(700 + v * 9 + Hk, Hk, { lean: 0.5 }));
-        fg.add(new Strand(s.f, lx, top - 1 + Hk - 1, rng.next(), 20, rng.chance(0.5) ? 1 : -1, tint, 1.8, false));
+        const k = fg.add(new Strand(s.f, lx, top - 1 + Hk - 1, rng.next(), 20, rng.chance(0.5) ? 1 : -1, tint, 1.8, false));
+        // (no holdfast ever shows: the stipe runs on out of the bottom of the frame from any camera)
+        k.stem = { row: s.f.ay - 12, hw: 7 }; k.pin = 16;
       } else {
         // stalked kelp: only its blades come up into the bottom of the frame
         const v = rng.int(0, 2), h = rng.int(60, 80);
         const s = spr(`fe:${h}:${v}`, () => stalkedKelp(990 + v + h, h, { lean: 0.5 }));
-        fg.add(new Strand(s.f, lx, foot, rng.next(), 7, 1, tint, 0.5, false));
+        const k = fg.add(new Strand(s.f, lx, foot, rng.next(), 7, 1, tint, 0.5, false));
+        k.stem = { row: s.f.ay - 7, hw: 3 }; k.pin = 10;
       }
     }
     // rocks right in front, rising from below the frame across the bottom of the floor, crusted and

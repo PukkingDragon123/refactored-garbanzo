@@ -60,8 +60,10 @@ module.exports = {
     shots: [
       { name: 'kelp canopy', type: 'establish', main: 'kelp', secs: 6,
         tick: function (L, S, u) { L.pan(520, 150, 700, 150, 1, u); } },
+      // (zoom 2 over the bull-kelp pinnacle: every plant in frame stands on the rock, holdfast to fronds,
+      // and the giant kelp behind runs up out of the top of the frame)
       { name: 'kelp fronds', type: 'close', main: 'kelp', secs: 4.5,
-        tick: function (L, S, u) { L.pan(800, 72, 810, 66, 3, u); } },
+        tick: function (L, S, u) { L.pan(650, 96, 760, 100, 2, u); } },
       { name: 'the seal pod', type: 'establish', main: 'seals', secs: 5,
         start: function (L, S) { const s = L.sc().animals.filter(a => a.species === 'corvexseal'); S.seals = s; const cx = s.reduce((q, a) => q + a.x, 0) / s.length, cy = s.reduce((q, a) => q + a.y, 0) / s.length; L.camSet(cx, Math.max(150, cy + 40), 1); },
         tick: function (L, S, u, j, t, dt) { const s = S.seals; const cx = s.reduce((q, a) => q + a.x, 0) / s.length, cy = s.reduce((q, a) => q + a.y, 0) / s.length; L.camEase(cx, Math.max(150, cy + 40), 1, 0.7, dt); } },

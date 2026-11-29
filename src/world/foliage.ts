@@ -317,6 +317,17 @@ export class Strand {
     public lag = 1.6,
     public kind: FoliageKind | false = 'kelp',
   ) {}
+  /**
+   * Rows over the foot held still: the holdfast and the stipe's base never sway or part, only the
+   * stalk above them bends (default: about a twelfth of the plant, at most 10 px).
+   */
+  pin = -1;
+  /**
+   * For a strand on a layer with no floor of its own (the dive's front layer): the holdfast is never
+   * drawn; the stipe's row `row` (columns ax-hw..ax+hw) runs on down past the frame's bottom edge, so
+   * from any camera and zoom its stem leaves the frame instead of ending in the water.
+   */
+  stem: { row: number; hw: number } | null = null;
   draw(r: Renderer, st: Stage) {
     if (this.hidden) return;
     const fr = this.frame;
@@ -331,11 +342,14 @@ export class Strand {
     const wx = lp > 0.05 ? this.x / lp : st.cam.x;
     const water = W.water > 0;
     const H = fr.h, ay = fr.ay, ak = Math.abs(this.sx) || 1;
-    const top = r.sy(this.y - ay), bot = r.sy(this.y + (H - ay));
+    const stem = this.stem;
+    const top = r.sy(this.y - ay), bot = stem ? r.VH : r.sy(this.y + (H - ay));
     if (bot < -2 || top > r.VH + 2) return;
     const uc = pl ? pl.at : 0.5;
+    const pin = this.pin >= 0 ? this.pin : Math.min(10, Math.round(ay / 12));
     const off = (row: number) => {
-      const u = clamp((ay - row) / Math.max(1, ay));
+      // (the pinned base stays put; the bend starts above it)
+      const u = clamp((ay - pin - row) / Math.max(1, ay - pin));
       if (u <= 0) return 0;
       let o: number;
       if (water) {
@@ -346,13 +360,20 @@ export class Strand {
       return Math.round(o / ak) * ak;
     };
     const left = this.x - fr.ax * this.sx;
+    const end = stem ? Math.min(H, stem.row + 1) : H;
     let i = 0;
-    while (i < H) {
+    while (i < end) {
       const o = off(i);
       let j = i + 1;
-      while (j < H && off(j) === o) j++;
+      while (j < end && off(j) === o) j++;
       r.drawSub(fr, 0, i, fr.w, j - i, left + o, this.y - ay + i, this.sx, 1, this.tint);
       i = j;
+    }
+    if (stem) {
+      // the stipe on down out of the frame (one row of it, stretched)
+      const y0 = this.y - ay + end, y1 = r.wy(r.VH) + 2;
+      const c0 = Math.max(0, fr.ax - stem.hw), cw = Math.min(fr.w - c0, stem.hw * 2 + 1);
+      if (y1 > y0) r.drawSub(fr, c0, stem.row, cw, 1, left + c0 * this.sx + off(stem.row), y0, this.sx, y1 - y0, this.tint);
     }
   }
 }
