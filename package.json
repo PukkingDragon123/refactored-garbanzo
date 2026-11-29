@@ -10,7 +10,8 @@
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "build:artifact": "npm run build:single && node scripts/artifact.mjs"
+    "build:artifact": "npm run build:single && node scripts/artifact.mjs && npm run build:shark",
+    "build:shark": "tsc --noEmit && vite build --mode shark-single && node scripts/artifact.mjs shark.html mango.html"
   },
   "devDependencies": {
     "typescript": "^5.9.0",
